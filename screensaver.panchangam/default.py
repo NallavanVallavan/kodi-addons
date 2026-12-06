@@ -1,0 +1,433 @@
+# -*- coding: utf-8 -*-
+"""Panchangam Clock screensaver for Kodi (19 Matrix and later)."""
+import os
+import sys
+import json
+import time
+
+import xbmc
+import xbmcaddon
+import xbmcgui
+
+ADDON = xbmcaddon.Addon()
+PATH = ADDON.getAddonInfo('path')
+sys.path.insert(0, os.path.join(PATH, 'resources', 'lib'))
+import panchang as P  # noqa: E402
+
+MEDIA = os.path.join(PATH, 'resources', 'media')
+WHITE = os.path.join(MEDIA, 'white.png')
+SCRIPTS = {'English': 'en', 'English (IAST)': 'iast', 'Telugu': 'te', 'Tamil': 'ta', 'Kannada': 'kn',
+           'Malayalam': 'ml', 'Devanagari': 'sa'}
+KUM, GOLD, IND = 'FFFF5A6E', 'FFF3C440', 'FF8F86E8'
+# background top-left colour, bottom-right colour, accent
+THEMES = {
+    'Indigo night': ('120E26', '2E2470', 'EE8414'),
+    'Temple saffron': ('3A1405', '8A3A0A', 'FFC94A'),
+    'Peacock': ('04202A', '0B5563', 'F2C14E'),
+    'Lotus maroon': ('2A0A18', '6B1D3E', 'FF9F7A'),
+    'Forest': ('0B1F14', '1F4D33', 'E9C46A'),
+    'Midnight black': ('000000', '1C1C1C', 'EE8414'),
+}
+# set by apply_theme()
+BG1 = BG2 = SAF = 'FFEE8414'
+INK, SOFT, LILAC, TRACK, BAND = 'FFF4EEE3', 'B3F4EEE3', 'CCF4EEE3', '33FFFFFF', '1AFFFFFF'
+
+
+def hexcol(v, default):
+    v = (v or '').strip().lstrip('#').upper()
+    if len(v) == 6 and all(c in '0123456789ABCDEF' for c in v):
+        return v
+    return default
+
+
+def apply_theme(cfg):
+    global BG1, BG2, SAF
+    c1, c2, acc = THEMES.get(cfg.theme, THEMES['Indigo night'])
+    if cfg.theme == 'Custom':
+        c1 = hexcol(cfg.c1, '120E26')
+        c2 = hexcol(cfg.c2, '2E2470')
+        acc = hexcol(cfg.accent, 'EE8414')
+    if not cfg.gradient:
+        c2 = c1
+    BG1, BG2, SAF = 'FF' + c1, 'FF' + c2, 'FF' + acc
+WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+FULLWD = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+
+def setting(k, default=''):
+    try:
+        v = ADDON.getSetting(k)
+        return v if v != '' else default
+    except Exception:
+        return default
+
+
+class Config(object):
+    def __init__(self):
+        cities = json.load(open(os.path.join(PATH, 'resources', 'lib', 'cities.json')))
+        name = setting('city', 'New York, NY')
+        c = next((c for c in cities if c[0] == name), cities[0])
+        self.name, self.lat, self.lon = c
+        if setting('use_custom', 'false') == 'true':
+            try:
+                self.lat, self.lon = float(setting('lat')), float(setting('lon'))
+                self.name = setting('place_name', 'My home')
+            except ValueError:
+                pass
+        self.script = SCRIPTS.get(setting('script', 'English'), 'en')
+        t = setting('tradition', 'Amanta')
+        self.trad = 'tamil' if t.startswith('Tamil') else ('purnimanta' if t.startswith('Purnimanta') else 'amanta')
+        self.h12 = setting('clock', '12-hour') == '12-hour'
+        self.show_sank = setting('show_sank', 'true') == 'true'
+        self.place = 'india' if setting('place', 'Americas').startswith('India') else 'americas'
+        self.sank_rise = setting('sank_when', 'At this moment') == 'At sunrise'
+        self.theme = setting('theme', 'Indigo night')
+        self.gradient = setting('gradient', 'true') == 'true'
+        self.c1, self.c2, self.accent = setting('c1', '#120E26'), setting('c2', '#2E2470'), setting('accent', '#EE8414')
+        self.main_secs = int(setting('main_secs', '45').split()[0])
+        self.sank_secs = int(setting('sank_secs', '60').split()[0])
+        self.fade = setting('fade', 'true') == 'true'
+
+
+def local(ts):
+    return time.localtime(ts)
+
+
+def fmt_time(ts, h12, ref=None):
+    lt = local(ts)
+    if h12:
+        h = lt.tm_hour % 12 or 12
+        s = '%d:%02d %s' % (h, lt.tm_min, 'AM' if lt.tm_hour < 12 else 'PM')
+    else:
+        s = '%02d:%02d' % (lt.tm_hour, lt.tm_min)
+    r = local(ref if ref else time.time())
+    if (lt.tm_year, lt.tm_yday) != (r.tm_year, r.tm_yday):
+        s = WD[(lt.tm_wday + 1) % 7] + ' ' + s
+    return s
+
+
+class Text(object):
+    """Draws a Devanagari-source string either as a label (Latin scripts) or as a pre-rendered image."""
+
+    def __init__(self, script):
+        self.script = script
+        self.latin = script in ('en', 'iast')
+        self.idx = None
+        if not self.latin:
+            self.idx = json.load(open(os.path.join(MEDIA, 'text', script, 'index.json'), encoding='utf-8'))
+
+    def size(self, key, h):
+        """width of key rendered at height h (image mode)"""
+        e = self.idx['map'].get(key)
+        return int(round(e[1] * h / float(self.idx['h']))) if e else 0
+
+    def path(self, key):
+        e = self.idx['map'].get(key)
+        return os.path.join(MEDIA, 'text', self.script, '%s.png' % e[0]) if e else None
+
+
+class Saver(xbmcgui.WindowDialog):
+    W, H = 1280, 720
+    app_mode = False      # True when launched from the Programs menu: any key/click closes it
+    done = False
+
+    def onAction(self, action):
+        if self.app_mode:
+            self.done = True
+
+    def __init__(self):
+        xbmcgui.WindowDialog.__init__(self)
+        self.cfg = Config()
+        apply_theme(self.cfg)
+        self.T = Text(self.cfg.script)
+        self.snap = None
+        self.next_calc = 0
+        self.page = 'main'
+        self.page_since = time.time()
+        self.pages = {'main': [], 'sank': []}   # controls of each page, swapped with a fade
+        self.target = None
+        self.trash = []                          # (remove_at, controls) waiting for their fade-out to finish
+        self.bars = []
+        self.sk_clock = None
+        # background: base colour + diagonal gradient towards the second colour
+        self.addControl(xbmcgui.ControlImage(0, 0, self.W, self.H, WHITE, colorDiffuse=BG1))
+        self.addControl(xbmcgui.ControlImage(0, 0, self.W, self.H, os.path.join(MEDIA, 'grad.png'), colorDiffuse=BG2))
+        # clock controls live for the whole session and belong to the main page
+        self.c_date = xbmcgui.ControlLabel(40, 34, 540, 30, '', font='font12', textColor=SOFT, alignment=2)
+        self.c_time = xbmcgui.ControlLabel(40, 66, 540, 100, '', font='font_clock', textColor=INK, alignment=2)
+        self.c_sec = xbmcgui.ControlLabel(40, 168, 540, 30, '', font='font13', textColor=SOFT, alignment=2)
+        self.clock_ctrls = [self.c_date, self.c_time, self.c_sec]
+        for c in self.clock_ctrls:
+            self.addControl(c)
+            self.animate(c)
+
+    # ---------- helpers ----------
+    FADE = 'effect=fade start=%d end=%d time=600'
+
+    def animate(self, c):
+        if self.cfg.fade:
+            c.setAnimations([('visible', 'effect=fade start=0 end=100 time=700 delay=500'),
+                             ('hidden', 'effect=fade start=100 end=0 time=500')])
+
+    def add(self, c):
+        self.addControl(c)
+        c.setVisible(False)
+        self.animate(c)
+        self.target.append(c)
+        return c
+
+    def set_shown(self, ctrls, on):
+        for c in ctrls:
+            c.setVisible(on)
+
+    def word(self, key, x, y, h, color=None, font='font30_title', align='left', maxw=600):
+        """Place a name. Returns its width."""
+        color = color or INK
+        if self.T.latin:
+            txt = P.tr(key, self.cfg.script)
+            w = min(maxw, int(len(txt) * h * 0.52) + 8)
+            ax = {'left': x, 'center': x - w // 2, 'right': x - w}[align]
+            self.add(xbmcgui.ControlLabel(ax, y, w, h + 10, txt, font=font, textColor=color))
+            return w
+        w = self.T.size(key, h)
+        p = self.T.path(key)
+        if not p:
+            return 0
+        ax = {'left': x, 'center': x - w // 2, 'right': x - w}[align]
+        self.add(xbmcgui.ControlImage(ax, y, w, h, p, colorDiffuse=color))
+        return w
+
+    def label(self, key, x, y, h, color=None):
+        color = color or SOFT
+        if self.T.latin:
+            self.add(xbmcgui.ControlLabel(x, y, 300, h + 8, P.LABELS[key][1], font='font12', textColor=color))
+            return
+        self.word('L#' + key, x, y, h, color)
+
+    def name(self, cat, idx, x, y, h, color=None, font='font30_title', align='left'):
+        """Draw a panchangam name: native word image, or Latin text."""
+        color = color or INK
+        if self.T.latin:
+            txt = P.N['tamil_month_en'][idx] if cat == 'tmonth' else P.tr(P.src(cat, idx), self.cfg.script)
+            w = int(len(txt) * h * 0.52) + 8
+            ax = {'left': x, 'center': x - w // 2, 'right': x - w}[align]
+            self.add(xbmcgui.ControlLabel(ax, y, w, h + 10, txt, font=font, textColor=color))
+            return w
+        return self.word('%s#%d' % (cat, idx), x, y, h, color, align=align)
+
+    # ---------- pages ----------
+    def build_main(self, now):
+        s, di, cfg = self.snap, self.day, self.cfg
+        # moon + tithi under the clock
+        self.add(xbmcgui.ControlImage(230, 206, 160, 160, os.path.join(MEDIA, 'moon', '%d.png' % s['tithi']['idx'])))
+        self.name('tithi', P.tithi_cat(s['tithi']['idx']), 310, 378, 44, SAF, align='center')
+        self.name('paksha', s['paksha'], 310, 430, 28, SOFT, font='font13', align='center')
+        self.add(xbmcgui.ControlLabel(40, 476, 540, 30, 'Sunrise %s   ·   Sunset %s' % (fmt_time(di['rise'], cfg.h12, now), fmt_time(di['set'], cfg.h12, now)),
+                                      font='font13', textColor=INK, alignment=2))
+        # five angas
+        rows = [('tithi', P.tithi_cat(s['tithi']['idx']), s['tithi']),
+                ('vara', di['vedic_weekday'], None),
+                ('nak', s['nak']['idx'], s['nak']),
+                ('yoga', s['yoga']['idx'], s['yoga']),
+                ('karana', s['karana'], s['kar'])]
+        y = 34
+        for key, val, sp in rows:
+            self.label(key, 640, y, 22)
+            self.name(key, val, 640, y + 26, 40, INK)
+            if key == 'nak':
+                self.add(xbmcgui.ControlLabel(1000, y + 34, 60, 30, 'pada %d' % s['pada'], font='font12', textColor=SOFT))
+            if sp:
+                self.add(xbmcgui.ControlLabel(940, y + 34, 300, 30, 'until ' + fmt_time(sp['end'], cfg.h12, now),
+                                              font='font13', textColor=INK, alignment=1))
+                self.add(xbmcgui.ControlImage(640, y + 76, 600, 4, WHITE, colorDiffuse=TRACK))
+                fill = self.add(xbmcgui.ControlImage(640, y + 76, 1, 4, WHITE, colorDiffuse=SAF))
+                self.bars.append((fill, sp))
+            y += 92
+        # calendar strip
+        y = 520
+        self.add(xbmcgui.ControlImage(0, y - 10, self.W, 210, WHITE, colorDiffuse=BAND))
+        if not s['solar']:
+            mcat, midx = 'masa', s['masa']
+        elif self.cfg.script in ('ta', 'en', 'iast'):
+            mcat, midx = 'tmonth', s['sun_rashi']
+        else:
+            mcat, midx = 'rashi', s['sun_rashi']
+        items = [('samvatsara', ('samvatsara', s['samvatsara'])), ('ayana', ('ayana', s['ayana'])),
+                 ('ritu', ('ritu', s['ritu'])), ('masa', (mcat, midx)), ('paksha', ('paksha', s['paksha']))]
+        x = 40
+        colw = (self.W - 80) // 5
+        for key, val in items:
+            self.label(key, x, y + 6, 22, LILAC)
+            self.name(val[0], val[1], x, y + 32, 34, INK, font='font27')
+            x += colw
+        if s['adhika'] and not s['solar']:
+            self.label('adhika', 40 + 3 * colw, y + 70, 24, GOLD)
+        # periods
+        y = 630
+        x = 40
+        for key, col in (('rahu', KUM), ('yama', 'FFB07AE0'), ('gulika', 'FFA9A3BD'), ('abhijit', GOLD)):
+            p = di['periods'][key]
+            on = p['start'] <= now < p['end']
+            self.add(xbmcgui.ControlImage(x, y + 8, 10, 10, WHITE, colorDiffuse=col))
+            if self.T.latin:
+                self.add(xbmcgui.ControlLabel(x + 18, y, 270, 26, P.LABELS[key][1] + (' · now' if on else ''),
+                                              font='font12', textColor=INK if on else LILAC))
+            else:
+                w = self.word('L#' + key, x + 18, y - 2, 26, INK if on else LILAC)
+                if on:
+                    self.add(xbmcgui.ControlLabel(x + 26 + w, y, 80, 26, '· now', font='font12', textColor=INK))
+            self.add(xbmcgui.ControlLabel(x + 18, y + 26, 270, 30, '%s – %s' % (fmt_time(p['start'], cfg.h12, now), fmt_time(p['end'], cfg.h12, now)),
+                                          font='font13', textColor=INK))
+            x += (self.W - 80) // 4
+
+    def build_sank(self, now):
+        s = self.snap
+        if self.cfg.sank_rise:
+            s = P.snapshot(self.day['vedic_rise'] + 60, self.cfg.trad)
+        secs = P.sankalpam_lines(s, self.day['vedic_weekday'], self.cfg.place)
+        lt = local(now)
+        # header: title left, compact clock right, hairline below
+        self.label('sk', 60, 28, 34, SAF)
+        clock = fmt_time(now, self.cfg.h12)
+        self.sk_clock = self.add(xbmcgui.ControlLabel(700, 30, 520, 34, '%s   ·   %s' % (clock, self.cfg.name), font='font13',
+                                                      textColor=SOFT, alignment=1))
+        self.add(xbmcgui.ControlImage(60, 82, self.W - 120, 1, WHITE, colorDiffuse=TRACK))
+        gx, tx, right, h, row = 60, 250, self.W - 60, 28, 38
+        y = 104
+        for num, (cap, lines) in enumerate(secs):
+            # number badge + caption in the left gutter, text flows across the rest of the width
+            self.add(xbmcgui.ControlImage(gx, y + 3, 22, 22, os.path.join(MEDIA, 'num.png'), colorDiffuse=SAF))
+            self.add(xbmcgui.ControlLabel(gx, y + 2, 22, 22, str(num + 1), font='font10', textColor='FF1B1206', alignment=6))
+            if self.T.latin:
+                self.add(xbmcgui.ControlLabel(gx + 30, y + 2, tx - gx - 36, 22, cap, font='font10', textColor=SOFT))
+            else:
+                self.word('L#cap%d' % num, gx + 30, y + 3, 20, SOFT)
+            segs = [(t, live) for ln in lines for t, live in ln]
+            if self.T.latin:
+                # a text box wraps across the width; colour tags keep the live words highlighted
+                txt = ' '.join(('[COLOR %s]%s[/COLOR]' % (SAF, P.tr(t, self.cfg.script))) if live
+                               else P.tr(t, self.cfg.script) for t, live in segs)
+                plain = ' '.join(P.tr(t, self.cfg.script) for t, _ in segs)
+                nrows = int(len(plain) * 11.0 / (right - tx)) + 1
+                box = self.add(xbmcgui.ControlTextBox(tx, y, right - tx, nrows * row + 6, font='font13', textColor=INK))
+                box.setText(txt)
+                y += nrows * row
+            else:
+                x = tx
+                for t, live in segs:
+                    for wd in t.split(' '):
+                        w = self.T.size(wd, h)
+                        if x + w > right and x > tx:
+                            x, y = tx, y + row
+                        pth = self.T.path(wd)
+                        if pth:
+                            self.add(xbmcgui.ControlImage(x, y, w, h, pth, colorDiffuse=SAF if live else INK))
+                        x += w + 9
+                y += row
+            y += 14
+            if num < len(secs) - 1:
+                self.add(xbmcgui.ControlImage(gx, y - 8, right - gx, 1, WHITE, colorDiffuse=TRACK))
+
+    # ---------- loop ----------
+    def compute(self, now):
+        self.snap = P.snapshot(now, self.cfg.trad)
+        self.day = P.day_info(now, self.cfg.lat, self.cfg.lon)
+        s, di = self.snap, self.day
+        ends = [s['tithi']['end'], s['nak']['end'], s['yoga']['end'], s['kar']['end']]
+        ends += [t for p in di['periods'].values() for t in (p['start'], p['end']) if t > now]
+        ends.append(P.local_midnight(now + 86400, P.device_offset) + 1)   # new date at midnight
+        self.next_calc = min(ends + [now + 3600])
+
+    def rebuild(self, now):
+        """Build fresh controls for both pages, then fade from the old set to the new one."""
+        old = self.pages
+        self.pages = {'main': [], 'sank': []}
+        self.bars = []
+        self.target = self.pages['main']
+        self.build_main(now)
+        self.target = self.pages['sank']
+        self.build_sank(now)
+        self.target = None
+        self.set_shown(old[self.page], False)
+        self.set_shown(self.pages[self.page] + (self.clock_ctrls if self.page == 'main' else []), True)
+        self.trash.append((now + 2, old['main'] + old['sank']))
+        self.tick(now)
+
+    def switch_page(self, now):
+        new = 'sank' if self.page == 'main' else 'main'
+        self.set_shown(self.pages[self.page] + (self.clock_ctrls if self.page == 'main' else []), False)
+        self.set_shown(self.pages[new] + (self.clock_ctrls if new == 'main' else []), True)
+        self.page = new
+        self.page_since = now
+
+    def empty_trash(self, now):
+        keep = []
+        for at, ctrls in self.trash:
+            if now >= at:
+                try:
+                    self.removeControls(ctrls)
+                except Exception:
+                    pass
+            else:
+                keep.append((at, ctrls))
+        self.trash = keep
+
+    def tick(self, now):
+        lt = local(now)
+        if self.cfg.h12:
+            self.c_time.setLabel('%d:%02d' % (lt.tm_hour % 12 or 12, lt.tm_min))
+            self.c_sec.setLabel('%02d s · %s' % (lt.tm_sec, 'AM' if lt.tm_hour < 12 else 'PM'))
+        else:
+            self.c_time.setLabel('%02d:%02d' % (lt.tm_hour, lt.tm_min))
+            self.c_sec.setLabel('%02d s' % lt.tm_sec)
+        self.c_date.setLabel('%s, %d %s %d  ·  %s' % (FULLWD[(lt.tm_wday + 1) % 7], lt.tm_mday, MON[lt.tm_mon - 1], lt.tm_year, self.cfg.name))
+        for fill, sp in self.bars:
+            f = max(0.0, min(1.0, (now - sp['start']) / float(sp['end'] - sp['start'])))
+            fill.setWidth(max(1, int(600 * f)))
+        if self.sk_clock is not None and lt.tm_min != getattr(self, 'last_min', -1):
+            self.last_min = lt.tm_min
+            self.sk_clock.setLabel('%s   ·   %s' % (fmt_time(now, self.cfg.h12), self.cfg.name))
+
+    def step(self):
+        now = time.time()
+        if now >= self.next_calc or self.snap is None:
+            self.compute(now)
+            self.rebuild(now)          # only when a value actually changes, never on a timer
+        elif self.cfg.show_sank:
+            dur = self.cfg.sank_secs if self.page == 'sank' else self.cfg.main_secs
+            if now - self.page_since >= dur:
+                self.switch_page(now)
+        self.tick(now)
+        self.empty_trash(now)
+
+
+class Watcher(xbmc.Monitor):
+    def __init__(self):
+        xbmc.Monitor.__init__(self)
+        self.stop = False
+
+    def onScreensaverDeactivated(self):
+        self.stop = True
+
+
+def run(app=False):
+    mon = Watcher()
+    win = Saver()
+    win.app_mode = app
+    win.show()
+    try:
+        while not mon.stop and not win.done and not mon.abortRequested():
+            try:
+                win.step()
+            except Exception as e:  # keep the screensaver alive; log the problem
+                xbmc.log('Panchangam screensaver error: %r' % (e,), xbmc.LOGERROR)
+            if mon.waitForAbort(1):
+                break
+    finally:
+        win.close()
+        del win
+
+
+if __name__ == '__main__':
+    run()

@@ -1,0 +1,10 @@
+v1.1.1
+- Fix startup crash caused by overriding Window.show()
+
+v1.1.0
+- Smooth fade between the panchangam and sankalpam pages; no more redraw every minute
+- Page timing settings (sankalpam shows for 60 seconds by default)
+- Colour themes with gradient background, plus custom colours
+
+v1.0.0
+- First release

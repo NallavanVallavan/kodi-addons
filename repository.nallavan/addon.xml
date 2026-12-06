@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="repository.nallavan" name="Nallavan Add-ons" version="1.0.0" provider-name="NallavanVallavan">
+  <extension point="xbmc.addon.repository" name="Nallavan Add-ons">
+    <dir>
+      <info compressed="false">https://raw.githubusercontent.com/NallavanVallavan/kodi-addons/main/repo/addons.xml</info>
+      <checksum>https://raw.githubusercontent.com/NallavanVallavan/kodi-addons/main/repo/addons.xml.md5</checksum>
+      <datadir zip="true">https://raw.githubusercontent.com/NallavanVallavan/kodi-addons/main/repo/zips/</datadir>
+    </dir>
+  </extension>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="en_GB">Nallavan Add-ons repository</summary>
+    <description lang="en_GB">Installs and updates add-ons from github.com/NallavanVallavan/kodi-addons.</description>
+    <platform>all</platform>
+    <assets><icon>icon.png</icon></assets>
+  </extension>
+</addon>

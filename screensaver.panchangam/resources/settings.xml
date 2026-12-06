@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<settings>
+  <category label="Location">
+    <setting id="city" type="select" label="City" values="New York, NY|Edison, NJ|Boston, MA|Washington, DC|Raleigh, NC|Atlanta, GA|Chicago, IL|Dallas, TX|Houston, TX|Denver, CO|Phoenix, AZ|San Jose, CA|Los Angeles, CA|Seattle, WA|Toronto|Vancouver|London|Frankfurt|Dubai|Singapore|Kuala Lumpur|Sydney|Melbourne|Auckland|Colombo|Kathmandu|Hyderabad|Vijayawada|Visakhapatnam|Tirupati|Warangal|Chennai|Madurai|Coimbatore|Bengaluru|Mysuru|Udupi|Kochi|Thiruvananthapuram|Mumbai|Pune|Ahmedabad|Delhi|Varanasi|Ujjain|Kolkata|Bhubaneswar" default="New York, NY"/>
+    <setting id="use_custom" type="bool" label="Use my own coordinates instead" default="false"/>
+    <setting id="lat" type="text" label="Latitude (e.g. 40.7128)" default="40.7128" visible="eq(-1,true)"/>
+    <setting id="lon" type="text" label="Longitude (e.g. -74.0060, west is negative)" default="-74.006" visible="eq(-2,true)"/>
+    <setting id="place_name" type="text" label="Place name to show" default="My home" visible="eq(-3,true)"/>
+  </category>
+  <category label="Display">
+    <setting id="script" type="select" label="Script" values="English|English (IAST)|Telugu|Tamil|Kannada|Malayalam|Devanagari" default="English"/>
+    <setting id="tradition" type="select" label="Tradition" values="Amanta (Telugu, Kannada, Marathi)|Tamil (solar months)|Purnimanta (North Indian)" default="Amanta (Telugu, Kannada, Marathi)"/>
+    <setting id="clock" type="select" label="Clock" values="12-hour|24-hour" default="12-hour"/>
+  </category>
+  <category label="Colours">
+    <setting id="theme" type="select" label="Colour theme" values="Indigo night|Temple saffron|Peacock|Lotus maroon|Forest|Midnight black|Custom" default="Indigo night"/>
+    <setting id="gradient" type="bool" label="Gradient background" default="true"/>
+    <setting type="lsep" label="Custom theme colours (hex, e.g. #3A1F5C)"/>
+    <setting id="c1" type="text" label="Background colour (top left)" default="#120E26"/>
+    <setting id="c2" type="text" label="Gradient colour (bottom right)" default="#2E2470"/>
+    <setting id="accent" type="text" label="Highlight colour" default="#EE8414"/>
+  </category>
+  <category label="Timing">
+    <setting id="main_secs" type="select" label="Show the panchangam page for" values="20 seconds|30 seconds|45 seconds|60 seconds|90 seconds|120 seconds" default="45 seconds"/>
+    <setting id="sank_secs" type="select" label="Show the sankalpam page for" values="30 seconds|45 seconds|60 seconds|90 seconds|120 seconds|180 seconds" default="60 seconds"/>
+    <setting id="fade" type="bool" label="Fade smoothly between pages" default="true"/>
+  </category>
+  <category label="Sankalpam">
+    <setting id="show_sank" type="bool" label="Show the sankalpam page every minute" default="true"/>
+    <setting id="place" type="select" label="Place phrase" values="India (Jambudvipe Bharatavarshe)|Americas (Krauncha dvipe Ramanaka varshe)" default="Americas (Krauncha dvipe Ramanaka varshe)"/>
+    <setting id="sank_when" type="select" label="Sankalpam values" values="At this moment|At sunrise" default="At this moment"/>
+  </category>
+</settings>

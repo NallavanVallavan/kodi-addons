@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="screensaver.panchangam" name="Panchangam Clock" version="1.2.0" provider-name="Panchangam Clock">
+  <requires>
+    <import addon="xbmc.python" version="3.0.0"/>
+  </requires>
+  <extension point="xbmc.ui.screensaver" library="default.py"/>
+  <extension point="xbmc.python.pluginsource" library="app.py">
+    <provides>executable</provides>
+  </extension>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="en_GB">Live Hindu panchangam clock with sankalpam</summary>
+    <description lang="en_GB">Shows the current tithi, vara, nakshatra, yoga and karana with end times, samvatsara, masa, ritu, ayana, sunrise and sunset, Rahu kalam, Yamagandam, Gulika and Abhijit, plus a live sankalpam. Computed on the device for your city. Telugu, Tamil, Kannada, Malayalam, Devanagari or English.</description>
+    <platform>all</platform>
+    <news>v1.2.0: Also appears under Programs (Add-ons) so it can be opened on demand, with a "Use as screensaver" toggle.
+v1.1.1: Fix startup crash caused by overriding Window.show().
+v1.1.0: Smooth fades between pages, adjustable page timing, gradient colour themes.</news>
+    <license>MIT (code); SIL OFL 1.1 (Noto Sans text images)</license>
+    <assets>
+      <icon>resources/icon.png</icon>
+      <fanart>resources/fanart.jpg</fanart>
+    </assets>
+  </extension>
+</addon>
