@@ -165,13 +165,18 @@ class Saver(xbmcgui.WindowDialog):
     done = False
 
     EXIT_ACTIONS = (9, 10, 13, 92)           # parent dir, previous menu, stop, back
-    FLIP_ACTIONS = (1, 2, 3, 4, 5, 6, 7, 11)  # arrows, page up/down, select, OK
+    FLIP_ACTIONS = (1, 2, 3, 4, 5, 6, 7)      # arrows, page up/down, select/OK
+    SETTINGS_ACTIONS = (11, 117)               # info, context menu -> open settings
+    want_settings = False
 
     def onAction(self, action):
         if not self.app_mode:
             return                   # as a screensaver Kodi itself ends it on any input
         aid = action.getId()
         if aid in self.EXIT_ACTIONS:
+            self.done = True
+        elif aid in self.SETTINGS_ACTIONS:
+            self.want_settings = True
             self.done = True
         elif aid in self.FLIP_ACTIONS and self.snap is not None and self.pages['sank']:
             try:
@@ -456,33 +461,39 @@ class Watcher(xbmc.Monitor):
 
 def run(app=False):
     mon = Watcher()
-    if app:
-        xbmc.executebuiltin('ActivateWindow(busydialognocancel)')   # spinner while we build
-    win = None
-    try:
-        win = Saver()
-        win.app_mode = app
-        try:
-            win.step()      # calculate and build both pages off-screen, so nothing is drawn half-finished
-        except Exception as e:
-            xbmc.log('Panchangam screensaver error: %r' % (e,), xbmc.LOGERROR)
-    finally:
+    while True:
         if app:
-            xbmc.executebuiltin('Dialog.Close(busydialognocancel)')
-    if win is None:
-        return
-    win.show()              # only now does the finished page appear (with its fade-in)
-    try:
-        while not mon.stop and not win.done and not mon.abortRequested():
+            xbmc.executebuiltin('ActivateWindow(busydialognocancel)')   # spinner while we build
+        win = None
+        try:
+            win = Saver()
+            win.app_mode = app
             try:
-                win.step()
-            except Exception as e:  # keep the screensaver alive; log the problem
+                win.step()      # calculate and build both pages off-screen, so nothing is drawn half-finished
+            except Exception as e:
                 xbmc.log('Panchangam screensaver error: %r' % (e,), xbmc.LOGERROR)
-            if mon.waitForAbort(1):
-                break
-    finally:
-        win.close()
-        del win
+        finally:
+            if app:
+                xbmc.executebuiltin('Dialog.Close(busydialognocancel)')
+        if win is None:
+            return
+        win.show()              # only now does the finished page appear (with its fade-in)
+        try:
+            while not mon.stop and not win.done and not mon.abortRequested():
+                try:
+                    win.step()
+                except Exception as e:  # keep the screensaver alive; log the problem
+                    xbmc.log('Panchangam screensaver error: %r' % (e,), xbmc.LOGERROR)
+                if mon.waitForAbort(1):
+                    break
+        finally:
+            again = win.want_settings and not mon.abortRequested()
+            win.close()
+            del win
+        if again:
+            ADDON.openSettings()    # blocks until closed; the screen is then rebuilt with the new settings
+            continue
+        break
 
 
 if __name__ == '__main__':

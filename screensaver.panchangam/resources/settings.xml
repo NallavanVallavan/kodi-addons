@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?>
 <settings>
+  <category label="General">
+    <setting id="use_as_screensaver" type="bool" label="Use as screensaver" default="false"/>
+  </category>
   <category label="Location">
     <setting id="auto_loc" type="bool" label="Detect my location automatically from my internet connection" default="true"/>
     <setting id="city" type="select" label="Fallback city (used if detection is off or fails)" values="New York, NY|Edison, NJ|Boston, MA|Washington, DC|Raleigh, NC|Atlanta, GA|Chicago, IL|Dallas, TX|Houston, TX|Denver, CO|Phoenix, AZ|San Jose, CA|Los Angeles, CA|Seattle, WA|Toronto|Vancouver|London|Frankfurt|Dubai|Singapore|Kuala Lumpur|Sydney|Melbourne|Auckland|Colombo|Kathmandu|Hyderabad|Vijayawada|Visakhapatnam|Tirupati|Warangal|Chennai|Madurai|Coimbatore|Bengaluru|Mysuru|Udupi|Kochi|Thiruvananthapuram|Mumbai|Pune|Ahmedabad|Delhi|Varanasi|Ujjain|Kolkata|Bhubaneswar" default="New York, NY"/>

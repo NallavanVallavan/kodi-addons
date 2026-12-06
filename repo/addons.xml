@@ -15,7 +15,7 @@
     <assets><icon>icon.png</icon></assets>
   </extension>
 </addon>
-<addon id="screensaver.panchangam" name="Panchangam Clock" version="1.3.2" provider-name="Panchangam Clock">
+<addon id="screensaver.panchangam" name="Panchangam Clock" version="1.4.0" provider-name="Panchangam Clock">
   <requires>
     <import addon="xbmc.python" version="3.0.0"/>
   </requires>
@@ -23,11 +23,13 @@
   <extension point="xbmc.python.pluginsource" library="app.py">
     <provides>executable</provides>
   </extension>
+  <extension point="xbmc.service" library="service.py"/>
   <extension point="xbmc.addon.metadata">
     <summary lang="en_GB">Live Hindu panchangam clock with sankalpam</summary>
     <description lang="en_GB">Shows the current tithi, vara, nakshatra, yoga and karana with end times, samvatsara, masa, ritu, ayana, sunrise and sunset, Rahu kalam, Yamagandam, Gulika and Abhijit, plus a live sankalpam. Computed on the device for your city. Telugu, Tamil, Kannada, Malayalam, Devanagari or English.</description>
     <platform>all</platform>
-    <news>v1.3.2: Builds the whole screen first (busy spinner in the app), then shows it, instead of drawing while loading.
+    <news>v1.4.0: App opens straight to the clock. "Use as screensaver" is now a setting. Info/Menu key opens settings, Back exits.
+v1.3.2: Builds the whole screen first (busy spinner in the app), then shows it, instead of drawing while loading.
 v1.3.1: In the app, arrow keys/OK flip between pages (Back exits); the screensaver still auto-rotates.
 v1.3.0: Detects your location from your internet connection (can be turned off; falls back to the chosen city).
 v1.2.0: Also appears under Programs (Add-ons) so it can be opened on demand, with a "Use as screensaver" toggle.
