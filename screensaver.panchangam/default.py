@@ -4,10 +4,12 @@ import os
 import sys
 import json
 import time
+import urllib.request
 
 import xbmc
 import xbmcaddon
 import xbmcgui
+import xbmcvfs
 
 ADDON = xbmcaddon.Addon()
 PATH = ADDON.getAddonInfo('path')
@@ -63,12 +65,42 @@ def setting(k, default=''):
         return default
 
 
+def ip_location(max_age=86400):
+    """Approximate (name, lat, lon) from this device's public IP, cached for a day. None if unavailable."""
+    d = xbmcvfs.translatePath(ADDON.getAddonInfo('profile'))
+    cache = os.path.join(d, 'iploc.json')
+    old = None
+    try:
+        old = json.load(open(cache))
+        if time.time() - old['t'] < max_age:
+            return old['name'], old['lat'], old['lon']
+    except Exception:
+        pass
+    try:
+        j = json.load(urllib.request.urlopen('https://ipwho.is/?fields=success,city,region,latitude,longitude', timeout=6))
+        if not j.get('success', True):
+            raise ValueError('lookup failed')
+        name = ', '.join(x for x in (j.get('city'), j.get('region')) if x) or 'My location'
+        rec = {'t': time.time(), 'name': name, 'lat': float(j['latitude']), 'lon': float(j['longitude'])}
+        if not xbmcvfs.exists(d):
+            xbmcvfs.mkdirs(d)
+        json.dump(rec, open(cache, 'w'))
+        return rec['name'], rec['lat'], rec['lon']
+    except Exception as e:
+        xbmc.log('Panchangam: IP location failed: %r' % (e,), xbmc.LOGWARNING)
+        return (old['name'], old['lat'], old['lon']) if old else None
+
+
 class Config(object):
     def __init__(self):
         cities = json.load(open(os.path.join(PATH, 'resources', 'lib', 'cities.json')))
         name = setting('city', 'New York, NY')
         c = next((c for c in cities if c[0] == name), cities[0])
         self.name, self.lat, self.lon = c
+        if setting('auto_loc', 'true') == 'true':
+            loc = ip_location()
+            if loc:
+                self.name, self.lat, self.lon = loc
         if setting('use_custom', 'false') == 'true':
             try:
                 self.lat, self.lon = float(setting('lat')), float(setting('lon'))
