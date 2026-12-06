@@ -456,9 +456,22 @@ class Watcher(xbmc.Monitor):
 
 def run(app=False):
     mon = Watcher()
-    win = Saver()
-    win.app_mode = app
-    win.show()
+    if app:
+        xbmc.executebuiltin('ActivateWindow(busydialognocancel)')   # spinner while we build
+    win = None
+    try:
+        win = Saver()
+        win.app_mode = app
+        try:
+            win.step()      # calculate and build both pages off-screen, so nothing is drawn half-finished
+        except Exception as e:
+            xbmc.log('Panchangam screensaver error: %r' % (e,), xbmc.LOGERROR)
+    finally:
+        if app:
+            xbmc.executebuiltin('Dialog.Close(busydialognocancel)')
+    if win is None:
+        return
+    win.show()              # only now does the finished page appear (with its fade-in)
     try:
         while not mon.stop and not win.done and not mon.abortRequested():
             try:
