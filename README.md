@@ -16,3 +16,6 @@ A Kodi add-on repository. Add-ons are installed and auto-updated from inside Kod
 1. Put the add-on in a top-level folder named exactly like its add-on id, and bump `version` in its `addon.xml` when releasing.
 2. Run `python tools/build_repo.py`, then commit the regenerated `repo/` folder and push.
 Kodi picks up new versions on its next repository refresh.
+
+## License
+MIT (see LICENSE). The Panchangam Clock text images use Noto Sans (SIL OFL 1.1).
