@@ -2,6 +2,7 @@
 """Panchangam Clock screensaver for Kodi (19 Matrix and later)."""
 import os
 import sys
+import datetime
 import json
 import time
 import urllib.request
@@ -165,7 +166,12 @@ class Saver(xbmcgui.WindowDialog):
     done = False
 
     EXIT_ACTIONS = (9, 10, 13, 92)           # parent dir, previous menu, stop, back
-    FLIP_ACTIONS = (1, 2, 3, 4, 5, 6, 7)      # arrows, page up/down, select/OK
+    FLIP_ACTIONS = (1, 2, 5, 6)               # left/right, page up/down
+    DAY_ACTIONS = {3: 1, 4: -1}               # up = next day, down = previous day
+    PICK_ACTIONS = (7,)                       # select/OK = choose a date
+    view_ts = None                            # None = live; otherwise the instant (a day's sunrise) being viewed
+    want_pick = False
+    hint = None
     SETTINGS_ACTIONS = (11, 117)               # info, context menu -> open settings
     want_settings = False
 
@@ -174,7 +180,14 @@ class Saver(xbmcgui.WindowDialog):
             return                   # as a screensaver Kodi itself ends it on any input
         aid = action.getId()
         if aid in self.EXIT_ACTIONS:
-            self.done = True
+            if self.view_ts is not None:
+                self.view_ts, self.snap = None, None     # Back from a chosen date returns to today first
+            else:
+                self.done = True
+        elif aid in self.DAY_ACTIONS:
+            self.shift_day(self.DAY_ACTIONS[aid])
+        elif aid in self.PICK_ACTIONS:
+            self.want_pick = True
         elif aid in self.SETTINGS_ACTIONS:
             self.want_settings = True
             self.done = True
@@ -378,6 +391,42 @@ class Saver(xbmcgui.WindowDialog):
                 self.add(xbmcgui.ControlImage(gx, y - 8, right - gx, 1, WHITE, colorDiffuse=TRACK))
 
     # ---------- loop ----------
+    def view_date(self):
+        return local(self.view_ts if self.view_ts is not None else time.time())
+
+    def set_view(self, d):
+        d = max(datetime.date(1950, 1, 1), min(datetime.date(2100, 12, 31), d))
+        noon = time.mktime((d.year, d.month, d.day, 12, 0, 0, 0, 0, -1))
+        self.view_ts = P.day_info(noon, self.cfg.lat, self.cfg.lon)['rise'] + 60   # values at that day's sunrise
+        self.snap = None                                                           # forces a rebuild
+
+    def shift_day(self, delta):
+        lt = self.view_date()
+        self.set_view(datetime.date(lt.tm_year, lt.tm_mon, lt.tm_mday) + datetime.timedelta(days=delta))
+
+    def pick_date(self):
+        lt = self.view_date()
+        v = xbmcgui.Dialog().numeric(1, 'Go to date (DD/MM/YYYY)', '%02d/%02d/%04d' % (lt.tm_mday, lt.tm_mon, lt.tm_year))
+        try:
+            dd, mm, yy = [int(x) for x in v.replace(' ', '').split('/')]
+            self.set_view(datetime.date(yy, mm, dd))
+        except Exception:
+            pass        # cancelled or not a valid date
+
+    def update_hint(self):
+        if self.hint is None:
+            self.hint = xbmcgui.ControlLabel(40, 694, self.W - 80, 24, '', font='font12', textColor=SOFT, alignment=2)
+            self.addControl(self.hint)
+        if self.view_ts is not None:
+            lt = self.view_date()
+            txt = 'Viewing %s, %d %s %d (values at sunrise)    Up/Down: day    OK: pick date    Back: today' % (
+                FULLWD[(lt.tm_wday + 1) % 7], lt.tm_mday, MON[lt.tm_mon - 1], lt.tm_year)
+        else:
+            txt = 'Left/Right: page    Up/Down: other days    OK: pick a date    Info: settings    Back: exit'
+        if txt != getattr(self, '_hint_txt', None):
+            self._hint_txt = txt
+            self.hint.setLabel(txt)
+
     def compute(self, now):
         self.snap = P.snapshot(now, self.cfg.trad)
         self.day = P.day_info(now, self.cfg.lat, self.cfg.lon)
@@ -385,7 +434,7 @@ class Saver(xbmcgui.WindowDialog):
         ends = [s['tithi']['end'], s['nak']['end'], s['yoga']['end'], s['kar']['end']]
         ends += [t for p in di['periods'].values() for t in (p['start'], p['end']) if t > now]
         ends.append(P.local_midnight(now + 86400, P.device_offset) + 1)   # new date at midnight
-        self.next_calc = min(ends + [now + 3600])
+        self.next_calc = float('inf') if self.view_ts is not None else min(ends + [now + 3600])
 
     def rebuild(self, now):
         """Build fresh controls for both pages, then fade from the old set to the new one."""
@@ -399,7 +448,7 @@ class Saver(xbmcgui.WindowDialog):
         self.target = None
         self.set_shown(old[self.page], False)
         self.set_shown(self.pages[self.page] + (self.clock_ctrls if self.page == 'main' else []), True)
-        self.trash.append((now + 2, old['main'] + old['sank']))
+        self.trash.append((time.time() + 2, old['main'] + old['sank']))
         self.tick(now)
 
     def switch_page(self, now):
@@ -423,7 +472,13 @@ class Saver(xbmcgui.WindowDialog):
 
     def tick(self, now):
         lt = local(now)
-        if self.cfg.h12:
+        if self.view_ts is not None:
+            self.c_sec.setLabel('sunrise')
+            if self.cfg.h12:
+                self.c_time.setLabel('%d:%02d' % (lt.tm_hour % 12 or 12, lt.tm_min))
+            else:
+                self.c_time.setLabel('%02d:%02d' % (lt.tm_hour, lt.tm_min))
+        elif self.cfg.h12:
             self.c_time.setLabel('%d:%02d' % (lt.tm_hour % 12 or 12, lt.tm_min))
             self.c_sec.setLabel('%02d s · %s' % (lt.tm_sec, 'AM' if lt.tm_hour < 12 else 'PM'))
         else:
@@ -438,7 +493,8 @@ class Saver(xbmcgui.WindowDialog):
             self.sk_clock.setLabel('%s   ·   %s' % (fmt_time(now, self.cfg.h12), self.cfg.name))
 
     def step(self):
-        now = time.time()
+        real = time.time()
+        now = real if self.view_ts is None else self.view_ts
         if now >= self.next_calc or self.snap is None:
             self.compute(now)
             self.rebuild(now)          # only when a value actually changes, never on a timer
@@ -447,7 +503,9 @@ class Saver(xbmcgui.WindowDialog):
             if now - self.page_since >= dur:
                 self.switch_page(now)
         self.tick(now)
-        self.empty_trash(now)
+        self.empty_trash(real)
+        if self.app_mode:
+            self.update_hint()
 
 
 class Watcher(xbmc.Monitor):
@@ -484,7 +542,10 @@ def run(app=False):
                     win.step()
                 except Exception as e:  # keep the screensaver alive; log the problem
                     xbmc.log('Panchangam screensaver error: %r' % (e,), xbmc.LOGERROR)
-                if mon.waitForAbort(1):
+                if win.want_pick:
+                    win.want_pick = False
+                    win.pick_date()
+                if mon.waitForAbort(0.25 if app else 1):
                     break
         finally:
             again = win.want_settings and not mon.abortRequested()
