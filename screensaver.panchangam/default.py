@@ -164,9 +164,20 @@ class Saver(xbmcgui.WindowDialog):
     app_mode = False      # True when launched from the Programs menu: any key/click closes it
     done = False
 
+    EXIT_ACTIONS = (9, 10, 13, 92)           # parent dir, previous menu, stop, back
+    FLIP_ACTIONS = (1, 2, 3, 4, 5, 6, 7, 11)  # arrows, page up/down, select, OK
+
     def onAction(self, action):
-        if self.app_mode:
+        if not self.app_mode:
+            return                   # as a screensaver Kodi itself ends it on any input
+        aid = action.getId()
+        if aid in self.EXIT_ACTIONS:
             self.done = True
+        elif aid in self.FLIP_ACTIONS and self.snap is not None and self.pages['sank']:
+            try:
+                self.switch_page(time.time())
+            except Exception as e:
+                xbmc.log('Panchangam page switch error: %r' % (e,), xbmc.LOGERROR)
 
     def __init__(self):
         xbmcgui.WindowDialog.__init__(self)
@@ -426,7 +437,7 @@ class Saver(xbmcgui.WindowDialog):
         if now >= self.next_calc or self.snap is None:
             self.compute(now)
             self.rebuild(now)          # only when a value actually changes, never on a timer
-        elif self.cfg.show_sank:
+        elif self.cfg.show_sank and not self.app_mode:   # in the app you flip pages yourself
             dur = self.cfg.sank_secs if self.page == 'sank' else self.cfg.main_secs
             if now - self.page_since >= dur:
                 self.switch_page(now)
