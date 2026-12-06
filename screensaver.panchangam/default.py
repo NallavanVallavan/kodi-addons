@@ -166,8 +166,8 @@ class Saver(xbmcgui.WindowDialog):
     done = False
 
     EXIT_ACTIONS = (9, 10, 13, 92)           # parent dir, previous menu, stop, back
-    FLIP_ACTIONS = (1, 2, 5, 6)               # left/right, page up/down
-    DAY_ACTIONS = {3: 1, 4: -1}               # up = next day, down = previous day
+    FLIP_ACTIONS = (3, 4, 5, 6)               # up/down, page up/down
+    DAY_ACTIONS = {2: 1, 1: -1}               # right = next day, left = previous day
     PICK_ACTIONS = (7,)                       # select/OK = choose a date
     view_ts = None                            # None = live; otherwise the instant (a day's sunrise) being viewed
     want_pick = False
@@ -419,10 +419,10 @@ class Saver(xbmcgui.WindowDialog):
             self.addControl(self.hint)
         if self.view_ts is not None:
             lt = self.view_date()
-            txt = 'Viewing %s, %d %s %d (values at sunrise)    Up/Down: day    OK: pick date    Back: today' % (
+            txt = 'Viewing %s, %d %s %d (values at sunrise)    Left/Right: day    Up/Down: page    OK: pick date    Back: today' % (
                 FULLWD[(lt.tm_wday + 1) % 7], lt.tm_mday, MON[lt.tm_mon - 1], lt.tm_year)
         else:
-            txt = 'Left/Right: page    Up/Down: other days    OK: pick a date    Info: settings    Back: exit'
+            txt = 'Left/Right: day    Up/Down: page    OK: pick a date    Info: settings    Back: exit'
         if txt != getattr(self, '_hint_txt', None):
             self._hint_txt = txt
             self.hint.setLabel(txt)
