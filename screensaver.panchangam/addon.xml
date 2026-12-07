@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="screensaver.panchangam" name="Panchangam Clock" version="1.5.1" provider-name="Panchangam Clock">
+<addon id="screensaver.panchangam" name="Panchangam Clock" version="1.6.0" provider-name="Panchangam Clock">
   <requires>
     <import addon="xbmc.python" version="3.0.0"/>
   </requires>
@@ -12,7 +12,8 @@
     <summary lang="en_GB">Live Hindu panchangam clock with sankalpam</summary>
     <description lang="en_GB">Shows the current tithi, vara, nakshatra, yoga and karana with end times, samvatsara, masa, ritu, ayana, sunrise and sunset, Rahu kalam, Yamagandam, Gulika and Abhijit, plus a live sankalpam. Computed on the device for your city. Telugu, Tamil, Kannada, Malayalam, Devanagari or English.</description>
     <platform>all</platform>
-    <news>v1.5.1: Left/Right = previous/next day, Up/Down = switch page.
+    <news>v1.6.0: Neighbouring days are preloaded in the background and swapped in only when complete (no flicker); spinner if one is not ready; cheaper per-second updates.
+v1.5.1: Left/Right = previous/next day, Up/Down = switch page.
 v1.5.0: View any date in the app (Up/Down = next/previous day, OK = pick a date, Back = return to today).
 v1.4.1: Register the app as a script so it launches cleanly from Program add-ons.
 v1.4.0: App opens straight to the clock. "Use as screensaver" is now a setting. Info/Menu key opens settings, Back exits.

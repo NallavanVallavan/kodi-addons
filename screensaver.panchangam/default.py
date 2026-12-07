@@ -180,8 +180,8 @@ class Saver(xbmcgui.WindowDialog):
             return                   # as a screensaver Kodi itself ends it on any input
         aid = action.getId()
         if aid in self.EXIT_ACTIONS:
-            if self.view_ts is not None:
-                self.view_ts, self.snap = None, None     # Back from a chosen date returns to today first
+            if self.viewing_other_day():
+                self.go_today()                         # Back from another day returns to today first
             else:
                 self.done = True
         elif aid in self.DAY_ACTIONS:
@@ -191,7 +191,7 @@ class Saver(xbmcgui.WindowDialog):
         elif aid in self.SETTINGS_ACTIONS:
             self.want_settings = True
             self.done = True
-        elif aid in self.FLIP_ACTIONS and self.snap is not None and self.pages['sank']:
+        elif aid in self.FLIP_ACTIONS and self.cur is not None and self.pages['sank']:
             try:
                 self.switch_page(time.time())
             except Exception as e:
@@ -204,6 +204,12 @@ class Saver(xbmcgui.WindowDialog):
         self.T = Text(self.cfg.script)
         self.snap = None
         self.next_calc = 0
+        self.cur = None                          # view on screen: {'snap','day','pages','bars',...}
+        self.cache = {}                          # key ('live' or date ordinal) -> prebuilt hidden view
+        self.pending = None                      # date the user asked for, handled by step()
+        self.dir = 1
+        self._lbl = {}
+        self.last_min = -1
         self.page = 'main'
         self.page_since = time.time()
         self.pages = {'main': [], 'sank': []}   # controls of each page, swapped with a fade
@@ -391,25 +397,124 @@ class Saver(xbmcgui.WindowDialog):
                 self.add(xbmcgui.ControlImage(gx, y - 8, right - gx, 1, WHITE, colorDiffuse=TRACK))
 
     # ---------- loop ----------
-    def view_date(self):
-        return local(self.view_ts if self.view_ts is not None else time.time())
+    # ---------- day views: built hidden, cached, swapped in only when complete ----------
+    def today(self):
+        lt = local(time.time())
+        return datetime.date(lt.tm_year, lt.tm_mon, lt.tm_mday)
 
-    def set_view(self, d):
-        d = max(datetime.date(1950, 1, 1), min(datetime.date(2100, 12, 31), d))
+    def key_for(self, d):
+        return 'live' if d == self.today() else d.toordinal()
+
+    def sunrise_ts(self, d):
         noon = time.mktime((d.year, d.month, d.day, 12, 0, 0, 0, 0, -1))
-        self.view_ts = P.day_info(noon, self.cfg.lat, self.cfg.lon)['rise'] + 60   # values at that day's sunrise
-        self.snap = None                                                           # forces a rebuild
+        return P.day_info(noon, self.cfg.lat, self.cfg.lon)['rise'] + 60      # values at that day's sunrise
+
+    def make_view(self, d, live):
+        """Calculate a day and build all its controls (hidden). Does not touch what is on screen."""
+        t0 = time.time()
+        ts = time.time() if live else self.sunrise_ts(d)
+        saved = (self.snap, self.day, self.bars, self.target, self.pages, self.sk_clock)
+        try:
+            self.snap = P.snapshot(ts, self.cfg.trad)
+            self.day = P.day_info(ts, self.cfg.lat, self.cfg.lon)
+            self.bars, self.sk_clock = [], None
+            self.pages = {'main': [], 'sank': []}
+            self.target = self.pages['main']
+            self.build_main(ts)
+            self.target = self.pages['sank']
+            self.build_sank(ts)
+            if live:
+                ends = [self.snap[k]['end'] for k in ('tithi', 'nak', 'yoga', 'kar')]
+                ends += [t for pr in self.day['periods'].values() for t in (pr['start'], pr['end']) if t > ts]
+                ends.append(P.local_midnight(ts + 86400, P.device_offset) + 1)   # new date at midnight
+                nxt = min(ends + [ts + 3600])
+            else:
+                nxt = float('inf')
+            xbmc.log('Panchangam: built %s in %.2fs' % (d, time.time() - t0), xbmc.LOGINFO)
+            return {'ts': ts, 'live': live, 'date': d, 'snap': self.snap, 'day': self.day, 'pages': self.pages,
+                    'bars': self.bars, 'sk': self.sk_clock, 'next': nxt}
+        finally:
+            self.snap, self.day, self.bars, self.target, self.pages, self.sk_clock = saved
+            self.target = None
+
+    def page_ctrls(self, view, page):
+        return view['pages'][page] + (self.clock_ctrls if page == 'main' else [])
+
+    def show_view(self, view):
+        if self.cur is not None:
+            self.set_shown(self.page_ctrls(self.cur, self.page), False)
+        self.cur = view
+        self.snap, self.day, self.bars, self.sk_clock = view['snap'], view['day'], view['bars'], view['sk']
+        self.pages = view['pages']
+        self.next_calc = view['next']
+        self.view_ts = None if view['live'] else view['ts']
+        self.last_min = -1
+        self.set_shown(self.page_ctrls(view, self.page), True)
+        self.tick(time.time() if view['live'] else view['ts'])
+
+    def drop(self, view):
+        self.trash.append((time.time() + 2, view['pages']['main'] + view['pages']['sank']))
+
+    def goto(self, target, busy=False):
+        """target is a date. Uses the preloaded view when there is one; otherwise builds it behind a spinner."""
+        self.pending = None
+        key = self.key_for(target)
+        view = self.cache.get(key)
+        if view is not None and view['live'] and time.time() >= view['next']:
+            self.drop(view)             # stale 'today': rebuild
+            del self.cache[key]
+            view = None
+        if view is None:
+            if busy:
+                xbmc.executebuiltin('ActivateWindow(busydialognocancel)')
+            try:
+                view = self.make_view(target, key == 'live')
+            finally:
+                if busy:
+                    xbmc.executebuiltin('Dialog.Close(busydialognocancel)')
+            self.cache[key] = view
+        self.show_view(view)
+        self.evict()
+
+    def evict(self):
+        base = self.cur['date'].toordinal()
+        for key, v in list(self.cache.items()):
+            if v is not self.cur and abs(v['date'].toordinal() - base) > 2:
+                self.drop(v)
+                del self.cache[key]
+
+    def preload(self):
+        """When idle, build the next day on each side in the background (hidden) so stepping is instant."""
+        if self.pending is not None or self.cur is None:
+            return
+        d = self.cur['date']
+        for delta in (self.dir, -self.dir):
+            nd = d + datetime.timedelta(days=delta)
+            if datetime.date(1950, 1, 1) <= nd <= datetime.date(2100, 12, 31) and self.key_for(nd) not in self.cache:
+                self.cache[self.key_for(nd)] = self.make_view(nd, self.key_for(nd) == 'live')
+                return              # one per pass, so keys stay responsive
+
+    # ---------- navigation ----------
+    def shown_date(self):
+        return self.pending if self.pending is not None else (self.cur['date'] if self.cur else self.today())
 
     def shift_day(self, delta):
-        lt = self.view_date()
-        self.set_view(datetime.date(lt.tm_year, lt.tm_mon, lt.tm_mday) + datetime.timedelta(days=delta))
+        self.dir = delta
+        d = self.shown_date() + datetime.timedelta(days=delta)
+        self.pending = max(datetime.date(1950, 1, 1), min(datetime.date(2100, 12, 31), d))
+
+    def go_today(self):
+        self.pending = self.today()
+
+    def viewing_other_day(self):
+        return self.shown_date() != self.today()
 
     def pick_date(self):
-        lt = self.view_date()
-        v = xbmcgui.Dialog().numeric(1, 'Go to date (DD/MM/YYYY)', '%02d/%02d/%04d' % (lt.tm_mday, lt.tm_mon, lt.tm_year))
+        d = self.shown_date()
+        v = xbmcgui.Dialog().numeric(1, 'Go to date (DD/MM/YYYY)', '%02d/%02d/%04d' % (d.day, d.month, d.year))
         try:
             dd, mm, yy = [int(x) for x in v.replace(' ', '').split('/')]
-            self.set_view(datetime.date(yy, mm, dd))
+            self.pending = max(datetime.date(1950, 1, 1), min(datetime.date(2100, 12, 31), datetime.date(yy, mm, dd)))
         except Exception:
             pass        # cancelled or not a valid date
 
@@ -417,44 +522,20 @@ class Saver(xbmcgui.WindowDialog):
         if self.hint is None:
             self.hint = xbmcgui.ControlLabel(40, 694, self.W - 80, 24, '', font='font12', textColor=SOFT, alignment=2)
             self.addControl(self.hint)
-        if self.view_ts is not None:
-            lt = self.view_date()
+        if self.viewing_other_day():
+            d = self.shown_date()
             txt = 'Viewing %s, %d %s %d (values at sunrise)    Left/Right: day    Up/Down: page    OK: pick date    Back: today' % (
-                FULLWD[(lt.tm_wday + 1) % 7], lt.tm_mday, MON[lt.tm_mon - 1], lt.tm_year)
+                FULLWD[(d.weekday() + 1) % 7], d.day, MON[d.month - 1], d.year)
         else:
             txt = 'Left/Right: day    Up/Down: page    OK: pick a date    Info: settings    Back: exit'
         if txt != getattr(self, '_hint_txt', None):
             self._hint_txt = txt
             self.hint.setLabel(txt)
 
-    def compute(self, now):
-        self.snap = P.snapshot(now, self.cfg.trad)
-        self.day = P.day_info(now, self.cfg.lat, self.cfg.lon)
-        s, di = self.snap, self.day
-        ends = [s['tithi']['end'], s['nak']['end'], s['yoga']['end'], s['kar']['end']]
-        ends += [t for p in di['periods'].values() for t in (p['start'], p['end']) if t > now]
-        ends.append(P.local_midnight(now + 86400, P.device_offset) + 1)   # new date at midnight
-        self.next_calc = float('inf') if self.view_ts is not None else min(ends + [now + 3600])
-
-    def rebuild(self, now):
-        """Build fresh controls for both pages, then fade from the old set to the new one."""
-        old = self.pages
-        self.pages = {'main': [], 'sank': []}
-        self.bars = []
-        self.target = self.pages['main']
-        self.build_main(now)
-        self.target = self.pages['sank']
-        self.build_sank(now)
-        self.target = None
-        self.set_shown(old[self.page], False)
-        self.set_shown(self.pages[self.page] + (self.clock_ctrls if self.page == 'main' else []), True)
-        self.trash.append((time.time() + 2, old['main'] + old['sank']))
-        self.tick(now)
-
     def switch_page(self, now):
         new = 'sank' if self.page == 'main' else 'main'
-        self.set_shown(self.pages[self.page] + (self.clock_ctrls if self.page == 'main' else []), False)
-        self.set_shown(self.pages[new] + (self.clock_ctrls if new == 'main' else []), True)
+        self.set_shown(self.page_ctrls(self.cur, self.page), False)
+        self.set_shown(self.page_ctrls(self.cur, new), True)
         self.page = new
         self.page_since = now
 
@@ -470,35 +551,54 @@ class Saver(xbmcgui.WindowDialog):
                 keep.append((at, ctrls))
         self.trash = keep
 
+    def setl(self, c, txt):
+        """setLabel only when the text really changed (cheaper than touching the GUI every tick)."""
+        if self._lbl.get(id(c)) != txt:
+            self._lbl[id(c)] = txt
+            c.setLabel(txt)
+
     def tick(self, now):
         lt = local(now)
         if self.view_ts is not None:
-            self.c_sec.setLabel('sunrise')
+            self.setl(self.c_sec, 'sunrise')
             if self.cfg.h12:
-                self.c_time.setLabel('%d:%02d' % (lt.tm_hour % 12 or 12, lt.tm_min))
+                self.setl(self.c_time, '%d:%02d' % (lt.tm_hour % 12 or 12, lt.tm_min))
             else:
-                self.c_time.setLabel('%02d:%02d' % (lt.tm_hour, lt.tm_min))
+                self.setl(self.c_time, '%02d:%02d' % (lt.tm_hour, lt.tm_min))
         elif self.cfg.h12:
-            self.c_time.setLabel('%d:%02d' % (lt.tm_hour % 12 or 12, lt.tm_min))
-            self.c_sec.setLabel('%02d s · %s' % (lt.tm_sec, 'AM' if lt.tm_hour < 12 else 'PM'))
+            self.setl(self.c_time, '%d:%02d' % (lt.tm_hour % 12 or 12, lt.tm_min))
+            self.setl(self.c_sec, '%02d s · %s' % (lt.tm_sec, 'AM' if lt.tm_hour < 12 else 'PM'))
         else:
-            self.c_time.setLabel('%02d:%02d' % (lt.tm_hour, lt.tm_min))
-            self.c_sec.setLabel('%02d s' % lt.tm_sec)
-        self.c_date.setLabel('%s, %d %s %d  ·  %s' % (FULLWD[(lt.tm_wday + 1) % 7], lt.tm_mday, MON[lt.tm_mon - 1], lt.tm_year, self.cfg.name))
+            self.setl(self.c_time, '%02d:%02d' % (lt.tm_hour, lt.tm_min))
+            self.setl(self.c_sec, '%02d s' % lt.tm_sec)
+        self.setl(self.c_date, '%s, %d %s %d  ·  %s' % (FULLWD[(lt.tm_wday + 1) % 7], lt.tm_mday, MON[lt.tm_mon - 1], lt.tm_year, self.cfg.name))
         for fill, sp in self.bars:
             f = max(0.0, min(1.0, (now - sp['start']) / float(sp['end'] - sp['start'])))
-            fill.setWidth(max(1, int(600 * f)))
-        if self.sk_clock is not None and lt.tm_min != getattr(self, 'last_min', -1):
+            w = max(1, int(600 * f))
+            if self._lbl.get(id(fill)) != w:
+                self._lbl[id(fill)] = w
+                fill.setWidth(w)
+        if self.sk_clock is not None and lt.tm_min != self.last_min:
             self.last_min = lt.tm_min
-            self.sk_clock.setLabel('%s   ·   %s' % (fmt_time(now, self.cfg.h12), self.cfg.name))
+            self.setl(self.sk_clock, '%s   ·   %s' % (fmt_time(now, self.cfg.h12), self.cfg.name))
 
     def step(self):
         real = time.time()
+        if self.cur is None:
+            self.goto(self.today())
+        elif self.pending is not None:
+            self.goto(self.pending, busy=True)
+        elif self.view_ts is None and real >= self.next_calc:
+            old = self.cur
+            view = self.make_view(self.today(), True)      # only when a value actually changes, never on a timer
+            self.cache[self.key_for(self.today())] = view
+            self.show_view(view)
+            self.drop(old)
+            for k, v in list(self.cache.items()):
+                if v is old:
+                    del self.cache[k]
         now = real if self.view_ts is None else self.view_ts
-        if now >= self.next_calc or self.snap is None:
-            self.compute(now)
-            self.rebuild(now)          # only when a value actually changes, never on a timer
-        elif self.cfg.show_sank and not self.app_mode:   # in the app you flip pages yourself
+        if self.view_ts is None and not self.app_mode and self.cfg.show_sank:   # screensaver rotates; the app doesn't
             dur = self.cfg.sank_secs if self.page == 'sank' else self.cfg.main_secs
             if now - self.page_since >= dur:
                 self.switch_page(now)
@@ -506,6 +606,7 @@ class Saver(xbmcgui.WindowDialog):
         self.empty_trash(real)
         if self.app_mode:
             self.update_hint()
+            self.preload()
 
 
 class Watcher(xbmc.Monitor):
