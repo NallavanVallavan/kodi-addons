@@ -203,6 +203,7 @@ class Saver(xbmcgui.WindowDialog):
         apply_theme(self.cfg)
         self.T = Text(self.cfg.script)
         self.snap = None
+        self.day = None
         self.next_calc = 0
         self.cur = None                          # view on screen: {'snap','day','pages','bars',...}
         self.cache = {}                          # key ('live' or date ordinal) -> prebuilt hidden view
