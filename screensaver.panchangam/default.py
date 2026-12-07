@@ -4,6 +4,7 @@ import os
 import sys
 import datetime
 import json
+import threading
 import time
 import urllib.request
 
@@ -210,6 +211,12 @@ class Saver(xbmcgui.WindowDialog):
         self.pending = None                      # date the user asked for, handled by step()
         self.dir = 1
         self._lbl = {}
+        self.attached = []                       # page controls currently in the window
+        self.clock_on = None
+        self.eng = {}                            # key -> (ts, snapshot, day) computed by the worker thread
+        self.eng_q = []
+        self.eng_lock = threading.Lock()
+        self.worker = None
         self.last_min = -1
         self.page = 'main'
         self.page_since = time.time()
@@ -239,10 +246,7 @@ class Saver(xbmcgui.WindowDialog):
                              ('hidden', 'effect=fade start=100 end=0 time=500')])
 
     def add(self, c):
-        self.addControl(c)
-        c.setVisible(False)
-        self.animate(c)
-        self.target.append(c)
+        self.target.append(c)       # no GUI call here: a page is attached in one batch (addControls) when it is shown
         return c
 
     def set_shown(self, ctrls, on):
@@ -413,11 +417,12 @@ class Saver(xbmcgui.WindowDialog):
     def make_view(self, d, live):
         """Calculate a day and build all its controls (hidden). Does not touch what is on screen."""
         t0 = time.time()
-        ts = time.time() if live else self.sunrise_ts(d)
+        pre = None if live else self.eng.get(d.toordinal())
+        ts = time.time() if live else (pre[0] if pre else self.sunrise_ts(d))
         saved = (self.snap, self.day, self.bars, self.target, self.pages, self.sk_clock)
         try:
-            self.snap = P.snapshot(ts, self.cfg.trad)
-            self.day = P.day_info(ts, self.cfg.lat, self.cfg.lon)
+            self.snap = pre[1] if pre else P.snapshot(ts, self.cfg.trad)
+            self.day = pre[2] if pre else P.day_info(ts, self.cfg.lat, self.cfg.lon)
             self.bars, self.sk_clock = [], None
             self.pages = {'main': [], 'sank': []}
             self.target = self.pages['main']
@@ -438,23 +443,30 @@ class Saver(xbmcgui.WindowDialog):
             self.snap, self.day, self.bars, self.target, self.pages, self.sk_clock = saved
             self.target = None
 
-    def page_ctrls(self, view, page):
-        return view['pages'][page] + (self.clock_ctrls if page == 'main' else [])
+    def show_page(self, view, page):
+        """Swap what is on screen in two batched calls: no per-control GUI calls, so no flicker."""
+        if self.attached:
+            self.removeControls(self.attached)
+        self.attached = view['pages'][page]
+        self.addControls(self.attached)
+        on = page == 'main'
+        if self.clock_on != on:
+            self.clock_on = on
+            for c in self.clock_ctrls:
+                c.setVisible(on)
 
     def show_view(self, view):
-        if self.cur is not None:
-            self.set_shown(self.page_ctrls(self.cur, self.page), False)
         self.cur = view
         self.snap, self.day, self.bars, self.sk_clock = view['snap'], view['day'], view['bars'], view['sk']
         self.pages = view['pages']
         self.next_calc = view['next']
         self.view_ts = None if view['live'] else view['ts']
         self.last_min = -1
-        self.set_shown(self.page_ctrls(view, self.page), True)
+        self.show_page(view, self.page)
         self.tick(time.time() if view['live'] else view['ts'])
 
     def drop(self, view):
-        self.trash.append((time.time() + 2, view['pages']['main'] + view['pages']['sank']))
+        pass                            # views own plain Python objects; nothing on screen to clean up
 
     def goto(self, target, busy=False):
         """target is a date. Uses the preloaded view when there is one; otherwise builds it behind a spinner."""
@@ -484,14 +496,43 @@ class Saver(xbmcgui.WindowDialog):
                 self.drop(v)
                 del self.cache[key]
 
+    def _worker(self):
+        while True:
+            with self.eng_lock:
+                if not self.eng_q:
+                    self.worker = None
+                    return
+                d = self.eng_q.pop(0)
+            try:
+                if d.toordinal() not in self.eng:
+                    ts = self.sunrise_ts(d)
+                    self.eng[d.toordinal()] = (ts, P.snapshot(ts, self.cfg.trad), P.day_info(ts, self.cfg.lat, self.cfg.lon))
+            except Exception as e:
+                xbmc.log('Panchangam worker error: %r' % (e,), xbmc.LOGERROR)
+
+    def prefetch(self, dates):
+        """Ask the worker thread to do the astronomy for these days, off the main thread."""
+        with self.eng_lock:
+            for d in dates:
+                if d != self.today() and d.toordinal() not in self.eng and d not in self.eng_q:
+                    self.eng_q.append(d)
+            if self.eng_q and self.worker is None:
+                self.worker = threading.Thread(target=self._worker, daemon=True)
+                self.worker.start()
+        base = self.shown_date().toordinal()
+        for k in [k for k in self.eng if abs(k - base) > 4]:
+            self.eng.pop(k, None)
+
     def preload(self):
         """When idle, build the next day on each side in the background (hidden) so stepping is instant."""
         if self.pending is not None or self.cur is None:
             return
         d = self.cur['date']
+        self.prefetch([d + datetime.timedelta(days=x) for x in (self.dir, -self.dir, 2 * self.dir, -2 * self.dir)])
         for delta in (self.dir, -self.dir):
             nd = d + datetime.timedelta(days=delta)
-            if datetime.date(1950, 1, 1) <= nd <= datetime.date(2100, 12, 31) and self.key_for(nd) not in self.cache:
+            if (datetime.date(1950, 1, 1) <= nd <= datetime.date(2100, 12, 31) and self.key_for(nd) not in self.cache
+                    and (self.key_for(nd) == 'live' or nd.toordinal() in self.eng)):     # wait for the worker's result
                 self.cache[self.key_for(nd)] = self.make_view(nd, self.key_for(nd) == 'live')
                 return              # one per pass, so keys stay responsive
 
@@ -535,9 +576,8 @@ class Saver(xbmcgui.WindowDialog):
 
     def switch_page(self, now):
         new = 'sank' if self.page == 'main' else 'main'
-        self.set_shown(self.page_ctrls(self.cur, self.page), False)
-        self.set_shown(self.page_ctrls(self.cur, new), True)
         self.page = new
+        self.show_page(self.cur, new)
         self.page_since = now
 
     def empty_trash(self, now):
