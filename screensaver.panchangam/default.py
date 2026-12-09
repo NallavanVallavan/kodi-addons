@@ -167,7 +167,9 @@ class Saver(xbmcgui.WindowDialog):
     done = False
 
     EXIT_ACTIONS = (9, 10, 13, 92)           # parent dir, previous menu, stop, back
-    FLIP_ACTIONS = (3, 4, 5, 6)               # up/down, page up/down
+    PAGE_ORDER = ('main', 'sank', 'chog')
+    NEXT_PAGE = (4, 6)                        # down, page down
+    PREV_PAGE = (3, 5)                        # up, page up
     DAY_ACTIONS = {2: 1, 1: -1}               # right = next day, left = previous day
     PICK_ACTIONS = (7,)                       # select/OK = choose a date
     view_ts = None                            # None = live; otherwise the instant (a day's sunrise) being viewed
@@ -192,9 +194,11 @@ class Saver(xbmcgui.WindowDialog):
         elif aid in self.SETTINGS_ACTIONS:
             self.want_settings = True
             self.done = True
-        elif aid in self.FLIP_ACTIONS and self.cur is not None and self.pages['sank']:
+        elif (aid in self.NEXT_PAGE or aid in self.PREV_PAGE) and self.cur is not None and self.pages['sank']:
             try:
-                self.switch_page(time.time())
+                i = self.PAGE_ORDER.index(self.page) + (1 if aid in self.NEXT_PAGE else -1)
+                self.page = self.PAGE_ORDER[i % len(self.PAGE_ORDER)]
+                self.show_page(self.cur, self.page)
             except Exception as e:
                 xbmc.log('Panchangam page switch error: %r' % (e,), xbmc.LOGERROR)
 
@@ -220,7 +224,7 @@ class Saver(xbmcgui.WindowDialog):
         self.last_min = -1
         self.page = 'main'
         self.page_since = time.time()
-        self.pages = {'main': [], 'sank': []}   # controls of each page, swapped with a fade
+        self.pages = {'main': [], 'sank': [], 'chog': []}   # controls of each page, swapped with a fade
         self.target = None
         self.trash = []                          # (remove_at, controls) waiting for their fade-out to finish
         self.bars = []
@@ -353,6 +357,43 @@ class Saver(xbmcgui.WindowDialog):
                                           font='font13', textColor=INK))
             x += (self.W - 80) // 4
 
+    CHOG_DAY = ['Udveg', 'Chal', 'Labh', 'Amrit', 'Kaal', 'Shubh', 'Rog']
+    CHOG_NIGHT = ['Shubh', 'Amrit', 'Chal', 'Rog', 'Kaal', 'Labh', 'Udveg']
+    CHOG_GOOD = ('Amrit', 'Shubh', 'Labh')
+    CHOG_BAD = ('Udveg', 'Rog', 'Kaal')
+
+    def build_chog(self, now):
+        """Choghadiya: eight equal parts of the day (sunrise to sunset) and of the night (sunset to next sunrise)."""
+        cfg, di = self.cfg, self.day
+        wd = di['vedic_weekday']
+        if di['vedic_rise'] == di['rise']:
+            rise, sset = di['rise'], di['set']
+            nxt = P.day_info(rise + 86400 + 3600, cfg.lat, cfg.lon)['rise']
+        else:                                                   # before sunrise: still the previous vedic day
+            rise = di['prev_rise']
+            sset = P.day_info(rise + 3600, cfg.lat, cfg.lon)['set']
+            nxt = di['rise']
+        self.add(xbmcgui.ControlLabel(40, 24, 700, 50, 'Choghadiya', font='font30_title', textColor=SAF))
+        self.add(xbmcgui.ControlLabel(40, 66, 1200, 26, 'Eight parts of the day and of the night; green is favourable, red is best avoided.',
+                                      font='font12', textColor=SOFT))
+        cols = ((40, 'Day', rise, sset, self.CHOG_DAY, (3 * wd) % 7), (660, 'Night', sset, nxt, self.CHOG_NIGHT, (2 * wd) % 7))
+        for x, title, a, b, names, start in cols:
+            self.add(xbmcgui.ControlLabel(x, 100, 560, 30, '%s   %s - %s' % (title, fmt_time(a, cfg.h12, now), fmt_time(b, cfg.h12, now)),
+                                          font='font13', textColor=LILAC))
+            part = (b - a) / 8.0
+            for i in range(8):
+                nm = names[(start + i) % 7]
+                t0, t1 = a + i * part, a + (i + 1) * part
+                on = t0 <= now < t1
+                col = 'FF7BD88F' if nm in self.CHOG_GOOD else (KUM if nm in self.CHOG_BAD else INK)
+                y = 138 + i * 68
+                if on:
+                    self.add(xbmcgui.ControlImage(x - 8, y - 4, 580, 60, WHITE, colorDiffuse=BAND))
+                self.add(xbmcgui.ControlImage(x, y + 14, 14, 14, WHITE, colorDiffuse=col))
+                self.add(xbmcgui.ControlLabel(x + 28, y, 220, 44, nm + (' · now' if on else ''), font='font27', textColor=col))
+                self.add(xbmcgui.ControlLabel(x + 300, y + 6, 260, 40, '%s - %s' % (fmt_time(t0, cfg.h12, now), fmt_time(t1, cfg.h12, now)),
+                                              font='font13', textColor=INK))
+
     def build_sank(self, now):
         s = self.snap
         if self.cfg.sank_rise:
@@ -424,11 +465,13 @@ class Saver(xbmcgui.WindowDialog):
             self.snap = pre[1] if pre else P.snapshot(ts, self.cfg.trad)
             self.day = pre[2] if pre else P.day_info(ts, self.cfg.lat, self.cfg.lon)
             self.bars, self.sk_clock = [], None
-            self.pages = {'main': [], 'sank': []}
+            self.pages = {'main': [], 'sank': [], 'chog': []}
             self.target = self.pages['main']
             self.build_main(ts)
             self.target = self.pages['sank']
             self.build_sank(ts)
+            self.target = self.pages['chog']
+            self.build_chog(ts)
             if live:
                 ends = [self.snap[k]['end'] for k in ('tithi', 'nak', 'yoga', 'kar')]
                 ends += [t for pr in self.day['periods'].values() for t in (pr['start'], pr['end']) if t > ts]
@@ -566,7 +609,7 @@ class Saver(xbmcgui.WindowDialog):
             self.addControl(self.hint)
         if self.viewing_other_day():
             d = self.shown_date()
-            txt = 'Viewing %s, %d %s %d (values at sunrise)    Left/Right: day    Up/Down: page    OK: pick date    Back: today' % (
+            txt = 'Viewing %s, %d %s %d (values at sunrise)    Left/Right: day    Up/Down: page (clock, sankalpam, choghadiya)    OK: pick date    Back: today' % (
                 FULLWD[(d.weekday() + 1) % 7], d.day, MON[d.month - 1], d.year)
         else:
             txt = 'Left/Right: day    Up/Down: page    OK: pick a date    Info: settings    Back: exit'
