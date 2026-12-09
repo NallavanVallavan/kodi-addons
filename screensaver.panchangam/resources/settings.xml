@@ -3,6 +3,15 @@
   <category label="General">
     <setting id="use_as_screensaver" type="bool" label="Use as screensaver" default="false"/>
   </category>
+  <category label="Mantra">
+    <setting id="mantra_on" type="bool" label="Play a mantra around sunrise and sunset" default="false"/>
+    <setting id="mantra_file" type="file" label="Audio file (mp3, flac, wav...)" default=""/>
+    <setting id="mantra_rise" type="bool" label="Before sunrise" default="true"/>
+    <setting id="mantra_set" type="bool" label="Before sunset" default="true"/>
+    <setting id="mantra_lead" type="select" label="Start this many seconds before" values="0|30|60|90|120|180|300" default="60"/>
+    <setting id="mantra_idle" type="bool" label="Skip it if a video or music is already playing" default="true"/>
+    <setting id="mantra_vol" type="text" label="Volume 0-100 (leave empty to keep the current volume)" default=""/>
+  </category>
   <category label="Location">
     <setting id="auto_loc" type="bool" label="Detect my location automatically from my internet connection" default="true"/>
     <setting id="city" type="select" label="Fallback city (used if detection is off or fails)" values="New York, NY|Edison, NJ|Boston, MA|Washington, DC|Raleigh, NC|Atlanta, GA|Chicago, IL|Dallas, TX|Houston, TX|Denver, CO|Phoenix, AZ|San Jose, CA|Los Angeles, CA|Seattle, WA|Toronto|Vancouver|London|Frankfurt|Dubai|Singapore|Kuala Lumpur|Sydney|Melbourne|Auckland|Colombo|Kathmandu|Hyderabad|Vijayawada|Visakhapatnam|Tirupati|Warangal|Chennai|Madurai|Coimbatore|Bengaluru|Mysuru|Udupi|Kochi|Thiruvananthapuram|Mumbai|Pune|Ahmedabad|Delhi|Varanasi|Ujjain|Kolkata|Bhubaneswar" default="New York, NY"/>
