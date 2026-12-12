@@ -388,18 +388,14 @@ class Saver(xbmcgui.WindowDialog):
                                       font='font13', textColor=INK, alignment=2))
         # five angas: the current name, then the whole day (midnight to midnight) as a bar plus a list of changes
         sg = self.segs
-        y = 30
-        for key, val, kind in (('tithi', P.tithi_cat(s['tithi']['idx']), 'tithi'), ('vara', di['vedic_weekday'], None),
+        y = 34                                          # the weekday is already in the date at the top left
+        for key, val, kind in (('tithi', P.tithi_cat(s['tithi']['idx']), 'tithi'),
                                ('nak', s['nak']['idx'], 'pada'), ('yoga', s['yoga']['idx'], 'yoga'),
                                ('karana', s['karana'], 'kar')):
             self.label(key, 640, y, 20)
             self.name(key, val, 640, y + 18, 34, INK)
-            if kind:
-                big = {'tithi': val, 'pada': val, 'yoga': val, 'kar': val}[kind]
-                self.day_line(y, kind, sg, now, big)
-                y += 100
-            else:
-                y += 62
+            self.day_line(y, kind, sg, now, val)
+            y += 118
         # calendar strip
         y = 520
         self.add(xbmcgui.ControlImage(0, y - 10, self.W, 210, WHITE, colorDiffuse=BAND))
