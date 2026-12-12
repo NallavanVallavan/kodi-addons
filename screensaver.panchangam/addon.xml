@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="screensaver.panchangam" name="Panchangam Clock" version="1.11.0" provider-name="Panchangam Clock">
+<addon id="screensaver.panchangam" name="Panchangam Clock" version="1.11.1" provider-name="Panchangam Clock">
   <requires>
     <import addon="xbmc.python" version="3.0.0"/>
   </requires>
@@ -12,7 +12,8 @@
     <summary lang="en_GB">Live Hindu panchangam clock with sankalpam</summary>
     <description lang="en_GB">Shows the current tithi, vara, nakshatra, yoga and karana with end times, samvatsara, masa, ritu, ayana, sunrise and sunset, Rahu kalam, Yamagandam, Gulika and Abhijit, plus a live sankalpam. Computed on the device for your city. Telugu, Tamil, Kannada, Malayalam, Devanagari or English.</description>
     <platform>all</platform>
-    <news>v1.11.0: Each row header lists the whole days names separated by a bar (Uthiraadam | Thiruvonam); Moon rashi is its own row with its own progress line.
+    <news>v1.11.1: Header text keeps its size unless the names would not fit.
+v1.11.0: Each row header lists the whole days names separated by a bar (Uthiraadam | Thiruvonam); Moon rashi is its own row with its own progress line.
 v1.10.11: Taller divider where the nakshatra changes.
 v1.10.10: At a nakshatra change both names sit either side of the tick (Uthiraadam | Thiruvonam).
 v1.10.9: AM/PM shown beside the clock time.

@@ -334,7 +334,16 @@ class Saver(xbmcgui.WindowDialog):
                 groups[-1]['end'] = r['end']
             else:
                 groups.append({'id': i, 'start': r['start'], 'end': r['end']})
-        h = 34 if len(groups) <= 2 else 26
+        def width_at(h):
+            tot = 36 * max(0, len(groups) - 1)
+            for g in groups:
+                if self.T.latin:
+                    txt = P.tr(P.src(cat, g['id']), self.cfg.script)
+                    tot += int(len(txt) * h * 0.52) + 20
+                else:
+                    tot += (self.T.size('%s#%d' % (cat, g['id']), h) or 0) + 12
+            return tot
+        h = 34 if width_at(34) <= 590 else 26          # keep the normal size unless the names would not fit
         font = 'font30_title' if h == 34 else 'font27'
         x = x0
         for k, g in enumerate(groups):
