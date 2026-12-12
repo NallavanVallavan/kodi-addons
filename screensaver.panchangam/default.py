@@ -324,14 +324,14 @@ class Saver(xbmcgui.WindowDialog):
                 return (r['idx'] // 4) % 27
             return P.karana_of(r['idx']) if kind == 'kar' else (r['idx'] % 27 if kind == 'yoga' else P.tithi_cat(r['idx']))
 
-        def tags(r, show_name, x):
+        def tags(r, show_name, x, show_rashi=True):
             """Names that start at tick x (the item when it is new, and for the nakshatra row the moon rashi).
             If they would run off the right edge they are drawn to the left of the tick instead."""
             if kind == 'pada':
                 parts = []
                 if show_name:
                     parts.append(('nak', (r['idx'] // 4) % 27, INK))
-                if self.cfg.rashi_mode:
+                if self.cfg.rashi_mode and show_rashi:
                     parts.append(('rashi', (r['idx'] // 9) % 12, GOLD))
             else:
                 parts = [({'tithi': 'tithi', 'yoga': 'yoga', 'kar': 'karana'}[kind], ident(r), INK)]
@@ -370,7 +370,7 @@ class Saver(xbmcgui.WindowDialog):
                 new_nak = (r['idx'] // 4) % 27 != (prev['idx'] // 4) % 27
                 new_rashi = (r['idx'] // 9) % 12 != (prev['idx'] // 9) % 12
                 if new_nak or (new_rashi and self.cfg.rashi_mode):
-                    tags(r, new_nak, x)
+                    tags(r, new_nak, x, show_rashi=new_rashi)      # the rashi only where it really changes
                 label = 'P%d  %s' % (r['idx'] % 4 + 1, self.ctime(t, mid, end))
             else:
                 tags(r, True, x)
