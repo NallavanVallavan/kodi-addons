@@ -315,7 +315,7 @@ def day_segments(ts, off=device_offset):
                 return out
             t = sp['end'] + 1
     return {'start': mid, 'end': end, 'tithi': run(f_elong, 12, 2, 2), 'pada': run(f_moon, NAK / 4, 2, 2),
-            'yoga': run(f_yoga, NAK, 2, 2), 'kar': run(f_elong, 6, 2, 1.5)}
+            'yoga': run(f_yoga, NAK, 2, 2), 'kar': run(f_elong, 6, 2, 1.5), 'rashi': run(f_moon, 30, 3, 4)}
 
 
 def karana_of(k):
