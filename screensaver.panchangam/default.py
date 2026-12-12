@@ -368,7 +368,11 @@ class Saver(xbmcgui.WindowDialog):
             if not (mid < t < end):
                 continue
             x = x0 + int(600 * (t - mid) / span_s)
-            self.add(xbmcgui.ControlImage(x - 1, y + 66, 2, 12, WHITE, colorDiffuse=INK))   # small tick across the bar
+            tall = kind == 'pada' and (r['idx'] // 4) % 27 != (prev['idx'] // 4) % 27     # a new nakshatra: a divider '|'
+            if tall:
+                self.add(xbmcgui.ControlImage(x - 1, y + 52, 2, 26, WHITE, colorDiffuse=INK))
+            else:
+                self.add(xbmcgui.ControlImage(x - 1, y + 66, 2, 12, WHITE, colorDiffuse=INK))   # small tick across the bar
             if kind == 'pada':
                 new_nak = (r['idx'] // 4) % 27 != (prev['idx'] // 4) % 27
                 new_rashi = (r['idx'] // 9) % 12 != (prev['idx'] // 9) % 12
