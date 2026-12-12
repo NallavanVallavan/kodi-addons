@@ -325,16 +325,22 @@ class Saver(xbmcgui.WindowDialog):
             return P.karana_of(r['idx']) if kind == 'kar' else (r['idx'] % 27 if kind == 'yoga' else P.tithi_cat(r['idx']))
 
         def tags(r, show_name, x):
-            """Names that start at x: the item (when it is new) and, for the nakshatra row, the moon rashi."""
+            """Names that start at tick x (the item when it is new, and for the nakshatra row the moon rashi).
+            If they would run off the right edge they are drawn to the left of the tick instead."""
             if kind == 'pada':
+                parts = []
                 if show_name:
-                    x += 4 + (self.name('nak', (r['idx'] // 4) % 27, x + 4, y + 52, 18, INK, font='font12') or 0) + 6
-                    x -= 4
+                    parts.append(('nak', (r['idx'] // 4) % 27, INK))
                 if self.cfg.rashi_mode:
-                    self.name('rashi', (r['idx'] // 9) % 12, x + 4, y + 52, 18, GOLD, font='font12')
+                    parts.append(('rashi', (r['idx'] // 9) % 12, GOLD))
             else:
-                cat = {'tithi': 'tithi', 'yoga': 'yoga', 'kar': 'karana'}[kind]
-                self.name(cat, ident(r), x + 4, y + 52, 18, INK, font='font12')
+                parts = [({'tithi': 'tithi', 'yoga': 'yoga', 'kar': 'karana'}[kind], ident(r), INK)]
+            total = sum(name_w(c, i) + 6 for c, i, _ in parts)
+            sx = x + 4
+            if sx + total > 1268:
+                sx = max(x0, x - total - 4)
+            for c, i, col in parts:
+                sx += (self.name(c, i, sx, y + 52, 18, col, font='font12') or 0) + 6
 
         def name_w(cat, idx, h=18):
             if self.T.latin:
@@ -364,10 +370,7 @@ class Saver(xbmcgui.WindowDialog):
                 new_nak = (r['idx'] // 4) % 27 != (prev['idx'] // 4) % 27
                 new_rashi = (r['idx'] // 9) % 12 != (prev['idx'] // 9) % 12
                 if new_nak or (new_rashi and self.cfg.rashi_mode):
-                    if new_nak:
-                        tags(r, True, x)
-                    elif new_rashi:
-                        self.name('rashi', (r['idx'] // 9) % 12, x + 4, y + 52, 18, GOLD, font='font12')
+                    tags(r, new_nak, x)
                 label = 'P%d  %s' % (r['idx'] % 4 + 1, self.ctime(t, mid, end))
             else:
                 tags(r, True, x)
