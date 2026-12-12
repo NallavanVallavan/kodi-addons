@@ -335,7 +335,8 @@ class Saver(xbmcgui.WindowDialog):
             else:                                   # nakshatra pada: r['idx'] is 0..107
                 nk, pd, rs = (r['idx'] // 4) % 27, r['idx'] % 4 + 1, (r['idx'] // 9) % 12
                 if nk != last_nak:
-                    tokens.append(('name', 'nak', nk, col))
+                    if last_nak is not None:             # the first one is the big name above
+                        tokens.append(('name', 'nak', nk, col))
                     last_nak = nk
                 if self.cfg.rashi_mode and rs != last_rashi:
                     tokens.append(('name', 'rashi', rs, GOLD))
@@ -352,7 +353,7 @@ class Saver(xbmcgui.WindowDialog):
                 w = self.name(t[1], t[2], x, ty, 18, t[3], font='font12')
                 x += (w or 0) + 8
             else:
-                w = int(len(t[1]) * 7.2) + 12
+                w = int(len(t[1]) * 6.6) + 8
                 self.add(xbmcgui.ControlLabel(x, ty, w, 24, t[1], font='font12', textColor=t[2]))
                 x += w
             if x > 1250:
