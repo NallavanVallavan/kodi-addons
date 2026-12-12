@@ -353,8 +353,8 @@ class Saver(xbmcgui.WindowDialog):
                 w = self.name(t[1], t[2], x, ty, 18, t[3], font='font12')
                 x += (w or 0) + 8
             else:
-                w = int(len(t[1]) * 6.6) + 8
-                self.add(xbmcgui.ControlLabel(x, ty, w, 24, t[1], font='font12', textColor=t[2]))
+                w = int(len(t[1]) * 6.7) + 8                           # spacing between chips
+                self.add(xbmcgui.ControlLabel(x, ty, int(len(t[1]) * 8.2) + 8, 24, t[1], font='font12', textColor=t[2]))   # roomy box: no '...'
                 x += w
             if x > 1250:
                 break

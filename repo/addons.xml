@@ -15,7 +15,7 @@
     <assets><icon>icon.png</icon></assets>
   </extension>
 </addon>
-<addon id="screensaver.panchangam" name="Panchangam Clock" version="1.10.1" provider-name="Panchangam Clock">
+<addon id="screensaver.panchangam" name="Panchangam Clock" version="1.10.2" provider-name="Panchangam Clock">
   <requires>
     <import addon="xbmc.python" version="3.0.0"/>
   </requires>
@@ -28,7 +28,8 @@
     <summary lang="en_GB">Live Hindu panchangam clock with sankalpam</summary>
     <description lang="en_GB">Shows the current tithi, vara, nakshatra, yoga and karana with end times, samvatsara, masa, ritu, ayana, sunrise and sunset, Rahu kalam, Yamagandam, Gulika and Abhijit, plus a live sankalpam. Computed on the device for your city. Telugu, Tamil, Kannada, Malayalam, Devanagari or English.</description>
     <platform>all</platform>
-    <news>v1.10.1: Tighter day lines so the nakshatra row fits.
+    <news>v1.10.2: Wider chip boxes so times are never cut off.
+v1.10.1: Tighter day lines so the nakshatra row fits.
 v1.10.0: Whole-day (midnight to midnight) bars and change lists for tithi, nakshatra padas, yoga and karana; rashi setting; no running clock on other days.
 v1.9.0: Optional mantra player: plays a chosen audio file shortly before sunrise and/or sunset (Settings - Mantra).
 v1.8.0: New Choghadiya page (day and night, good/bad colours, current slot highlighted). Up/Down cycles clock, sankalpam, choghadiya.
