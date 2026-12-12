@@ -336,12 +336,24 @@ class Saver(xbmcgui.WindowDialog):
                 cat = {'tithi': 'tithi', 'yoga': 'yoga', 'kar': 'karana'}[kind]
                 self.name(cat, ident(r), x + 4, y + 52, 18, INK, font='font12')
 
+        def name_w(cat, idx, h=18):
+            if self.T.latin:
+                txt = P.N['tamil_month_en'][idx] if cat == 'tmonth' else P.tr(P.src(cat, idx), self.cfg.script)
+                return int(len(txt) * h * 0.52) + 8
+            return self.T.size('%s#%d' % (cat, idx), h) or 0
+
         # the part of the day before the first change, when it is not what the big name shows
         first = runs[0]
+        gap = 9999                                    # room before the first tick
+        if len(runs) > 1 and mid < runs[1]['start'] < end:
+            gap = int(600 * (runs[1]['start'] - mid) / span_s)
+        cat1 = 'nak' if kind == 'pada' else {'tithi': 'tithi', 'yoga': 'yoga', 'kar': 'karana'}[kind]
         if ident(first) != big:
-            tags(first, True, x0)
+            if gap > name_w(cat1, ident(first)) + 14:  # a very short first part has no room for its name
+                tags(first, True, x0)
         elif kind == 'pada' and self.cfg.rashi_mode:
-            tags(first, False, x0)
+            if gap > name_w('rashi', (first['idx'] // 9) % 12) + 14:
+                tags(first, False, x0)
         for prev, r in zip(runs, runs[1:]):
             t = r['start']
             if not (mid < t < end):
