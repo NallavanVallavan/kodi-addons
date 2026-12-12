@@ -337,10 +337,12 @@ class Saver(xbmcgui.WindowDialog):
                 parts = [({'tithi': 'tithi', 'yoga': 'yoga', 'kar': 'karana'}[kind], ident(r), INK)]
             total = sum(name_w(c, i) + 6 for c, i, _ in parts)
             sx = x + 4
-            if sx + total > 1268:
+            moved = sx + total > 1268
+            if moved:
                 sx = max(x0, x - total - 4)
             for c, i, col in parts:
                 sx += (self.name(c, i, sx, y + 52, 18, col, font='font12') or 0) + 6
+            return sx, moved
 
         def name_w(cat, idx, h=18):
             if self.T.latin:
@@ -349,6 +351,7 @@ class Saver(xbmcgui.WindowDialog):
             return self.T.size('%s#%d' % (cat, idx), h) or 0
 
         # the part of the day before the first change, when it is not what the big name shows
+        left_limit = x0                               # names drawn left of a tick must stay right of this
         first = runs[0]
         gap = 9999                                    # room before the first tick
         if len(runs) > 1 and mid < runs[1]['start'] < end:
@@ -356,10 +359,10 @@ class Saver(xbmcgui.WindowDialog):
         cat1 = 'nak' if kind == 'pada' else {'tithi': 'tithi', 'yoga': 'yoga', 'kar': 'karana'}[kind]
         if ident(first) != big:
             if gap > name_w(cat1, ident(first)) + 14:  # a very short first part has no room for its name
-                tags(first, True, x0)
+                left_limit = tags(first, True, x0)[0]
         elif kind == 'pada' and self.cfg.rashi_mode:
             if gap > name_w('rashi', (first['idx'] // 9) % 12) + 14:
-                tags(first, False, x0)
+                left_limit = tags(first, False, x0)[0]
         for prev, r in zip(runs, runs[1:]):
             t = r['start']
             if not (mid < t < end):
@@ -370,7 +373,12 @@ class Saver(xbmcgui.WindowDialog):
                 new_nak = (r['idx'] // 4) % 27 != (prev['idx'] // 4) % 27
                 new_rashi = (r['idx'] // 9) % 12 != (prev['idx'] // 9) % 12
                 if new_nak or (new_rashi and self.cfg.rashi_mode):
-                    tags(r, new_nak, x, show_rashi=new_rashi)      # the rashi only where it really changes
+                    end_x, moved = tags(r, new_nak, x, show_rashi=new_rashi)   # the rashi only where it really changes
+                    if new_nak and not moved:           # 'Uthiraadam | Thiruvonam': the nakshatra it leaves sits left of the tick
+                        lw = name_w('nak', (prev['idx'] // 4) % 27)
+                        if x - 6 - lw >= left_limit:
+                            self.name('nak', (prev['idx'] // 4) % 27, x - 6 - lw, y + 52, 18, INK, font='font12')
+                    left_limit = end_x
                 label = 'P%d  %s' % (r['idx'] % 4 + 1, self.ctime(t, mid, end))
             else:
                 tags(r, True, x)
