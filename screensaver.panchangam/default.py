@@ -306,58 +306,62 @@ class Saver(xbmcgui.WindowDialog):
             t = '%02d:%02d' % (lt.tm_hour, lt.tm_min)
         return t + ('+1' if ts >= end else '')
 
-    def day_line(self, y, kind, sg, now):
+    def day_line(self, y, kind, sg, now, big):
+        """The whole day for one anga: a grey bar (yellow = how far through today we are), a tick where each change
+        starts with the new name above it and the time below it."""
         mid, end = sg['start'], sg['end']
         span_s = float(end - mid)
         runs = sg[kind]
         x0 = 640
-        self.add(xbmcgui.ControlImage(x0, y + 60, 600, 5, WHITE, colorDiffuse=TRACK))
-        tokens = []
-        last_nak = last_rashi = None
-        for i, r in enumerate(runs):
-            a, b = max(r['start'], mid), min(r['end'], end)
-            if b <= a:
-                continue
-            xa = x0 + int(600 * (a - mid) / span_s)
-            xb = x0 + int(600 * (b - mid) / span_s)
-            self.add(xbmcgui.ControlImage(xa, y + 60, max(2, xb - xa - 2), 5, WHITE, colorDiffuse=SAF if i % 2 == 0 else LILAC))
-            cur = (not self.b_live) or r['start'] <= now < r['end']
-            col = INK if cur else SOFT
-            if kind == 'tithi':
-                tokens.append(('name', 'tithi', P.tithi_cat(r['idx']), col))
-                tokens.append(('chip', 'till ' + self.ctime(r['end'], mid, end), col))
-            elif kind == 'yoga':
-                tokens.append(('name', 'yoga', r['idx'] % 27, col))
-                tokens.append(('chip', 'till ' + self.ctime(r['end'], mid, end), col))
-            elif kind == 'kar':
-                tokens.append(('name', 'karana', P.karana_of(r['idx']), col))
-                tokens.append(('chip', 'till ' + self.ctime(r['end'], mid, end), col))
-            else:                                   # nakshatra pada: r['idx'] is 0..107
-                nk, pd, rs = (r['idx'] // 4) % 27, r['idx'] % 4 + 1, (r['idx'] // 9) % 12
-                if nk != last_nak:
-                    if last_nak is not None:             # the first one is the big name above
-                        tokens.append(('name', 'nak', nk, col))
-                    last_nak = nk
-                if self.cfg.rashi_mode and rs != last_rashi:
-                    tokens.append(('name', 'rashi', rs, GOLD))
-                    last_rashi = rs
-                tokens.append(('chip', 'P%d till %s' % (pd, self.ctime(r['end'], mid, end)), col))
-        if self.b_live:                              # today only: a marker for the current time
-            f = max(0.0, min(1.0, (now - mid) / span_s))
-            cur_ctl = self.add(xbmcgui.ControlImage(x0 + int(600 * f) - 1, y + 56, 3, 13, WHITE, colorDiffuse=INK))
-            self.cursors.append((cur_ctl, y + 56, mid, end))
-        x = x0
-        ty = y + 68
-        for t in tokens:
-            if t[0] == 'name':
-                w = self.name(t[1], t[2], x, ty, 18, t[3], font='font12')
-                x += (w or 0) + 8
+        by = y + 72                                   # bar top
+        self.add(xbmcgui.ControlImage(x0, by, 600, 5, WHITE, colorDiffuse=TRACK))
+        if self.b_live:                               # yellow only means "now": it fills up as the day goes on
+            fill = self.add(xbmcgui.ControlImage(x0, by, 1, 5, WHITE, colorDiffuse=SAF))
+            self.bars.append((fill, {'start': mid, 'end': end}))
+
+        def ident(r):
+            if kind == 'pada':
+                return (r['idx'] // 4) % 27
+            return P.karana_of(r['idx']) if kind == 'kar' else (r['idx'] % 27 if kind == 'yoga' else P.tithi_cat(r['idx']))
+
+        def tags(r, show_name, x):
+            """Names that start at x: the item (when it is new) and, for the nakshatra row, the moon rashi."""
+            if kind == 'pada':
+                if show_name:
+                    x += 4 + (self.name('nak', (r['idx'] // 4) % 27, x + 4, y + 52, 18, INK, font='font12') or 0) + 6
+                    x -= 4
+                if self.cfg.rashi_mode:
+                    self.name('rashi', (r['idx'] // 9) % 12, x + 4, y + 52, 18, GOLD, font='font12')
             else:
-                w = int(len(t[1]) * 6.7) + 8                           # spacing between chips
-                self.add(xbmcgui.ControlLabel(x, ty, int(len(t[1]) * 8.2) + 8, 24, t[1], font='font12', textColor=t[2]))   # roomy box: no '...'
-                x += w
-            if x > 1250:
-                break
+                cat = {'tithi': 'tithi', 'yoga': 'yoga', 'kar': 'karana'}[kind]
+                self.name(cat, ident(r), x + 4, y + 52, 18, INK, font='font12')
+
+        # the part of the day before the first change, when it is not what the big name shows
+        first = runs[0]
+        if ident(first) != big:
+            tags(first, True, x0)
+        elif kind == 'pada' and self.cfg.rashi_mode:
+            tags(first, False, x0)
+        for prev, r in zip(runs, runs[1:]):
+            t = r['start']
+            if not (mid < t < end):
+                continue
+            x = x0 + int(600 * (t - mid) / span_s)
+            self.add(xbmcgui.ControlImage(x - 1, y + 50, 2, 28, WHITE, colorDiffuse=INK))
+            if kind == 'pada':
+                new_nak = (r['idx'] // 4) % 27 != (prev['idx'] // 4) % 27
+                new_rashi = (r['idx'] // 9) % 12 != (prev['idx'] // 9) % 12
+                if new_nak or (new_rashi and self.cfg.rashi_mode):
+                    if new_nak:
+                        tags(r, True, x)
+                    elif new_rashi:
+                        self.name('rashi', (r['idx'] // 9) % 12, x + 4, y + 52, 18, GOLD, font='font12')
+                label = 'P%d  %s' % (r['idx'] % 4 + 1, self.ctime(t, mid, end))
+            else:
+                tags(r, True, x)
+                label = self.ctime(t, mid, end)
+            w = int(len(label) * 8.2) + 8
+            self.add(xbmcgui.ControlLabel(min(x + 4, 1262 - w), y + 78, w, 22, label, font='font12', textColor=SOFT))
 
     def build_main(self, now):
         s, di, cfg = self.snap, self.day, self.cfg
@@ -374,10 +378,11 @@ class Saver(xbmcgui.WindowDialog):
                                ('nak', s['nak']['idx'], 'pada'), ('yoga', s['yoga']['idx'], 'yoga'),
                                ('karana', s['karana'], 'kar')):
             self.label(key, 640, y, 20)
-            self.name(key, val, 640, y + 20, 36, INK)
+            self.name(key, val, 640, y + 18, 34, INK)
             if kind:
-                self.day_line(y, kind, sg, now)
-                y += 98
+                big = {'tithi': val, 'pada': val, 'yoga': val, 'kar': val}[kind]
+                self.day_line(y, kind, sg, now, big)
+                y += 100
             else:
                 y += 62
         # calendar strip
