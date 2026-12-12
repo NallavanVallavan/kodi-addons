@@ -731,8 +731,8 @@ class Saver(xbmcgui.WindowDialog):
             self.setl(self.c_sec, '')
             self.setl(self.c_time, '')
         elif self.cfg.h12:
-            self.setl(self.c_time, '%d:%02d' % (lt.tm_hour % 12 or 12, lt.tm_min))
-            self.setl(self.c_sec, '%02d s · %s' % (lt.tm_sec, 'AM' if lt.tm_hour < 12 else 'PM'))
+            self.setl(self.c_time, '%d:%02d %s' % (lt.tm_hour % 12 or 12, lt.tm_min, 'AM' if lt.tm_hour < 12 else 'PM'))
+            self.setl(self.c_sec, '%02d s' % lt.tm_sec)
         else:
             self.setl(self.c_time, '%02d:%02d' % (lt.tm_hour, lt.tm_min))
             self.setl(self.c_sec, '%02d s' % lt.tm_sec)
