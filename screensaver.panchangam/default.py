@@ -122,6 +122,7 @@ class Config(object):
         self.main_secs = int(setting('main_secs', '45').split()[0])
         self.sank_secs = int(setting('sank_secs', '60').split()[0])
         self.fade = setting('fade', 'true') == 'true'
+        self.rashi_mode = {'Off': 0, 'Moon rashi': 1, 'Moon and Sun rashi': 2}.get(setting('show_rashi', 'Moon rashi'), 1)
 
 
 def local(ts):
@@ -209,6 +210,9 @@ class Saver(xbmcgui.WindowDialog):
         self.T = Text(self.cfg.script)
         self.snap = None
         self.day = None
+        self.segs = None
+        self.cursors = []
+        self.b_live = True
         self.next_calc = 0
         self.cur = None                          # view on screen: {'snap','day','pages','bars',...}
         self.cache = {}                          # key ('live' or date ordinal) -> prebuilt hidden view
@@ -293,6 +297,67 @@ class Saver(xbmcgui.WindowDialog):
         return self.word('%s#%d' % (cat, idx), x, y, h, color, align=align)
 
     # ---------- pages ----------
+    def ctime(self, ts, mid, end):
+        """Compact time for the day lines: 2:52p, 9:10a, 14:52 (+1 when it falls after midnight)."""
+        lt = local(ts)
+        if self.cfg.h12:
+            t = '%d:%02d%s' % (lt.tm_hour % 12 or 12, lt.tm_min, 'a' if lt.tm_hour < 12 else 'p')
+        else:
+            t = '%02d:%02d' % (lt.tm_hour, lt.tm_min)
+        return t + ('+1' if ts >= end else '')
+
+    def day_line(self, y, kind, sg, now):
+        mid, end = sg['start'], sg['end']
+        span_s = float(end - mid)
+        runs = sg[kind]
+        x0 = 640
+        self.add(xbmcgui.ControlImage(x0, y + 60, 600, 5, WHITE, colorDiffuse=TRACK))
+        tokens = []
+        last_nak = last_rashi = None
+        for i, r in enumerate(runs):
+            a, b = max(r['start'], mid), min(r['end'], end)
+            if b <= a:
+                continue
+            xa = x0 + int(600 * (a - mid) / span_s)
+            xb = x0 + int(600 * (b - mid) / span_s)
+            self.add(xbmcgui.ControlImage(xa, y + 60, max(2, xb - xa - 2), 5, WHITE, colorDiffuse=SAF if i % 2 == 0 else LILAC))
+            cur = (not self.b_live) or r['start'] <= now < r['end']
+            col = INK if cur else SOFT
+            if kind == 'tithi':
+                tokens.append(('name', 'tithi', P.tithi_cat(r['idx']), col))
+                tokens.append(('chip', 'till ' + self.ctime(r['end'], mid, end), col))
+            elif kind == 'yoga':
+                tokens.append(('name', 'yoga', r['idx'] % 27, col))
+                tokens.append(('chip', 'till ' + self.ctime(r['end'], mid, end), col))
+            elif kind == 'kar':
+                tokens.append(('name', 'karana', P.karana_of(r['idx']), col))
+                tokens.append(('chip', 'till ' + self.ctime(r['end'], mid, end), col))
+            else:                                   # nakshatra pada: r['idx'] is 0..107
+                nk, pd, rs = (r['idx'] // 4) % 27, r['idx'] % 4 + 1, (r['idx'] // 9) % 12
+                if nk != last_nak:
+                    tokens.append(('name', 'nak', nk, col))
+                    last_nak = nk
+                if self.cfg.rashi_mode and rs != last_rashi:
+                    tokens.append(('name', 'rashi', rs, GOLD))
+                    last_rashi = rs
+                tokens.append(('chip', 'P%d till %s' % (pd, self.ctime(r['end'], mid, end)), col))
+        if self.b_live:                              # today only: a marker for the current time
+            f = max(0.0, min(1.0, (now - mid) / span_s))
+            cur_ctl = self.add(xbmcgui.ControlImage(x0 + int(600 * f) - 1, y + 56, 3, 13, WHITE, colorDiffuse=INK))
+            self.cursors.append((cur_ctl, y + 56, mid, end))
+        x = x0
+        ty = y + 68
+        for t in tokens:
+            if t[0] == 'name':
+                w = self.name(t[1], t[2], x, ty, 18, t[3], font='font12')
+                x += (w or 0) + 8
+            else:
+                w = int(len(t[1]) * 7.2) + 12
+                self.add(xbmcgui.ControlLabel(x, ty, w, 24, t[1], font='font12', textColor=t[2]))
+                x += w
+            if x > 1250:
+                break
+
     def build_main(self, now):
         s, di, cfg = self.snap, self.day, self.cfg
         # moon + tithi under the clock
@@ -301,25 +366,19 @@ class Saver(xbmcgui.WindowDialog):
         self.name('paksha', s['paksha'], 310, 430, 28, SOFT, font='font13', align='center')
         self.add(xbmcgui.ControlLabel(40, 476, 540, 30, 'Sunrise %s   ·   Sunset %s' % (fmt_time(di['rise'], cfg.h12, now), fmt_time(di['set'], cfg.h12, now)),
                                       font='font13', textColor=INK, alignment=2))
-        # five angas
-        rows = [('tithi', P.tithi_cat(s['tithi']['idx']), s['tithi']),
-                ('vara', di['vedic_weekday'], None),
-                ('nak', s['nak']['idx'], s['nak']),
-                ('yoga', s['yoga']['idx'], s['yoga']),
-                ('karana', s['karana'], s['kar'])]
-        y = 34
-        for key, val, sp in rows:
-            self.label(key, 640, y, 22)
-            self.name(key, val, 640, y + 26, 40, INK)
-            if key == 'nak':
-                self.add(xbmcgui.ControlLabel(1000, y + 34, 60, 30, 'pada %d' % s['pada'], font='font12', textColor=SOFT))
-            if sp:
-                self.add(xbmcgui.ControlLabel(940, y + 34, 300, 30, 'until ' + fmt_time(sp['end'], cfg.h12, now),
-                                              font='font13', textColor=INK, alignment=1))
-                self.add(xbmcgui.ControlImage(640, y + 76, 600, 4, WHITE, colorDiffuse=TRACK))
-                fill = self.add(xbmcgui.ControlImage(640, y + 76, 1, 4, WHITE, colorDiffuse=SAF))
-                self.bars.append((fill, sp))
-            y += 92
+        # five angas: the current name, then the whole day (midnight to midnight) as a bar plus a list of changes
+        sg = self.segs
+        y = 30
+        for key, val, kind in (('tithi', P.tithi_cat(s['tithi']['idx']), 'tithi'), ('vara', di['vedic_weekday'], None),
+                               ('nak', s['nak']['idx'], 'pada'), ('yoga', s['yoga']['idx'], 'yoga'),
+                               ('karana', s['karana'], 'kar')):
+            self.label(key, 640, y, 20)
+            self.name(key, val, 640, y + 20, 36, INK)
+            if kind:
+                self.day_line(y, kind, sg, now)
+                y += 98
+            else:
+                y += 62
         # calendar strip
         y = 520
         self.add(xbmcgui.ControlImage(0, y - 10, self.W, 210, WHITE, colorDiffuse=BAND))
@@ -331,14 +390,19 @@ class Saver(xbmcgui.WindowDialog):
             mcat, midx = 'rashi', s['sun_rashi']
         items = [('samvatsara', ('samvatsara', s['samvatsara'])), ('ayana', ('ayana', s['ayana'])),
                  ('ritu', ('ritu', s['ritu'])), ('masa', (mcat, midx)), ('paksha', ('paksha', s['paksha']))]
+        if cfg.rashi_mode == 2:
+            items.append(('sunrashi', ('rashi', s['sun_rashi'])))
         x = 40
-        colw = (self.W - 80) // 5
+        colw = (self.W - 80) // len(items)
         for key, val in items:
-            self.label(key, x, y + 6, 22, LILAC)
-            self.name(val[0], val[1], x, y + 32, 34, INK, font='font27')
+            if key == 'sunrashi':
+                self.add(xbmcgui.ControlLabel(x, y + 6, 300, 30, 'Sun rashi', font='font12', textColor=LILAC))
+            else:
+                self.label(key, x, y + 6, 22, LILAC)
+            self.name(val[0], val[1], x, y + 32, 34 if len(items) == 5 else 30, INK, font='font27')
             x += colw
         if s['adhika'] and not s['solar']:
-            self.label('adhika', 40 + 3 * colw, y + 70, 24, GOLD)
+            self.label('adhika', 40 + 3 * (self.W - 80) // len(items), y + 70, 24, GOLD)
         # periods
         y = 630
         x = 40
@@ -458,13 +522,15 @@ class Saver(xbmcgui.WindowDialog):
     def make_view(self, d, live):
         """Calculate a day and build all its controls (hidden). Does not touch what is on screen."""
         t0 = time.time()
+        self.b_live = live                       # which kind of view is being built (not the one on screen)
         pre = None if live else self.eng.get(d.toordinal())
         ts = time.time() if live else (pre[0] if pre else self.sunrise_ts(d))
-        saved = (self.snap, self.day, self.bars, self.target, self.pages, self.sk_clock)
+        saved = (self.snap, self.day, self.bars, self.target, self.pages, self.sk_clock, self.segs, self.cursors)
         try:
             self.snap = pre[1] if pre else P.snapshot(ts, self.cfg.trad)
             self.day = pre[2] if pre else P.day_info(ts, self.cfg.lat, self.cfg.lon)
-            self.bars, self.sk_clock = [], None
+            self.segs = pre[3] if pre else P.day_segments(ts)
+            self.bars, self.sk_clock, self.cursors = [], None, []
             self.pages = {'main': [], 'sank': [], 'chog': []}
             self.target = self.pages['main']
             self.build_main(ts)
@@ -481,9 +547,9 @@ class Saver(xbmcgui.WindowDialog):
                 nxt = float('inf')
             xbmc.log('Panchangam: built %s in %.2fs' % (d, time.time() - t0), xbmc.LOGINFO)
             return {'ts': ts, 'live': live, 'date': d, 'snap': self.snap, 'day': self.day, 'pages': self.pages,
-                    'bars': self.bars, 'sk': self.sk_clock, 'next': nxt}
+                    'bars': self.bars, 'sk': self.sk_clock, 'next': nxt, 'cursors': self.cursors}
         finally:
-            self.snap, self.day, self.bars, self.target, self.pages, self.sk_clock = saved
+            self.snap, self.day, self.bars, self.target, self.pages, self.sk_clock, self.segs, self.cursors = saved
             self.target = None
 
     def show_page(self, view, page):
@@ -501,6 +567,7 @@ class Saver(xbmcgui.WindowDialog):
     def show_view(self, view):
         self.cur = view
         self.snap, self.day, self.bars, self.sk_clock = view['snap'], view['day'], view['bars'], view['sk']
+        self.cursors = view['cursors']
         self.pages = view['pages']
         self.next_calc = view['next']
         self.view_ts = None if view['live'] else view['ts']
@@ -549,7 +616,7 @@ class Saver(xbmcgui.WindowDialog):
             try:
                 if d.toordinal() not in self.eng:
                     ts = self.sunrise_ts(d)
-                    self.eng[d.toordinal()] = (ts, P.snapshot(ts, self.cfg.trad), P.day_info(ts, self.cfg.lat, self.cfg.lon))
+                    self.eng[d.toordinal()] = (ts, P.snapshot(ts, self.cfg.trad), P.day_info(ts, self.cfg.lat, self.cfg.lon), P.day_segments(ts))
             except Exception as e:
                 xbmc.log('Panchangam worker error: %r' % (e,), xbmc.LOGERROR)
 
@@ -643,12 +710,9 @@ class Saver(xbmcgui.WindowDialog):
 
     def tick(self, now):
         lt = local(now)
-        if self.view_ts is not None:
-            self.setl(self.c_sec, 'sunrise')
-            if self.cfg.h12:
-                self.setl(self.c_time, '%d:%02d' % (lt.tm_hour % 12 or 12, lt.tm_min))
-            else:
-                self.setl(self.c_time, '%02d:%02d' % (lt.tm_hour, lt.tm_min))
+        if self.view_ts is not None:             # another day: no running clock, only the date
+            self.setl(self.c_sec, '')
+            self.setl(self.c_time, '')
         elif self.cfg.h12:
             self.setl(self.c_time, '%d:%02d' % (lt.tm_hour % 12 or 12, lt.tm_min))
             self.setl(self.c_sec, '%02d s · %s' % (lt.tm_sec, 'AM' if lt.tm_hour < 12 else 'PM'))
@@ -656,6 +720,11 @@ class Saver(xbmcgui.WindowDialog):
             self.setl(self.c_time, '%02d:%02d' % (lt.tm_hour, lt.tm_min))
             self.setl(self.c_sec, '%02d s' % lt.tm_sec)
         self.setl(self.c_date, '%s, %d %s %d  ·  %s' % (FULLWD[(lt.tm_wday + 1) % 7], lt.tm_mday, MON[lt.tm_mon - 1], lt.tm_year, self.cfg.name))
+        for ctl, cy, mid, end in self.cursors:
+            cx = 640 + int(600 * max(0.0, min(1.0, (now - mid) / float(end - mid)))) - 1
+            if self._lbl.get(id(ctl)) != cx:
+                self._lbl[id(ctl)] = cx
+                ctl.setPosition(cx, cy)
         for fill, sp in self.bars:
             f = max(0.0, min(1.0, (now - sp['start']) / float(sp['end'] - sp['start'])))
             w = max(1, int(600 * f))

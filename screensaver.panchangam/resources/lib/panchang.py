@@ -301,6 +301,23 @@ def snapshot(ts, tradition='amanta', off=device_offset):
             'samvatsara': int(mod(shaka + 11, 60)), 'solar': solar}
 
 
+def day_segments(ts, off=device_offset):
+    """Every tithi, nakshatra-pada, yoga and karana change from local midnight to the next midnight."""
+    mid = local_midnight(ts, off)
+    end = local_midnight(mid + DAY + 7200, off)
+
+    def run(fn, width, step_h, max_days):
+        out, t = [], mid
+        while True:
+            sp = span(fn, width, t, step_h, max_days)
+            out.append(sp)
+            if sp['end'] >= end or len(out) > 12:
+                return out
+            t = sp['end'] + 1
+    return {'start': mid, 'end': end, 'tithi': run(f_elong, 12, 2, 2), 'pada': run(f_moon, NAK / 4, 2, 2),
+            'yoga': run(f_yoga, NAK, 2, 2), 'kar': run(f_elong, 6, 2, 1.5)}
+
+
 def karana_of(k):
     return 10 if k == 0 else (k - 50 if k >= 57 else (k - 1) % 7)
 

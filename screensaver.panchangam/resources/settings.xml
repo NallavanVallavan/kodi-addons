@@ -23,6 +23,7 @@
   <category label="Display">
     <setting id="script" type="select" label="Script" values="English|English (IAST)|Telugu|Tamil|Kannada|Malayalam|Devanagari" default="English"/>
     <setting id="tradition" type="select" label="Tradition" values="Amanta (Telugu, Kannada, Marathi)|Tamil (solar months)|Purnimanta (North Indian)" default="Amanta (Telugu, Kannada, Marathi)"/>
+    <setting id="show_rashi" type="select" label="Rashi (zodiac sign)" values="Off|Moon rashi|Moon and Sun rashi" default="Moon rashi"/>
     <setting id="clock" type="select" label="Clock" values="12-hour|24-hour" default="12-hour"/>
   </category>
   <category label="Colours">
