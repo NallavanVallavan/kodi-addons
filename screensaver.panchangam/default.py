@@ -54,6 +54,8 @@ def apply_theme(cfg):
     if not cfg.gradient:
         c2 = c1
     BG1, BG2, SAF = 'FF' + c1, 'FF' + c2, 'FF' + acc
+# each part of the day gets its own colour in a row, used for its name and its stretch of the bar (yellow is kept for 'now')
+PART_COLORS = ('FF7CC4FF', 'FFFF9EC4', 'FF8EE0A0', 'FFC9A8FF')
 WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 FULLWD = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -122,6 +124,7 @@ class Config(object):
         self.main_secs = int(setting('main_secs', '45').split()[0])
         self.sank_secs = int(setting('sank_secs', '60').split()[0])
         self.fade = setting('fade', 'true') == 'true'
+        self.now_marker = {'Yellow line': 0, 'Small dot': 1, 'Arrow': 2, 'Kalachakra (rolling wheel)': 3}.get(setting('now_marker', 'Yellow line'), 0)
         self.rashi_mode = {'Off': 0, 'Moon rashi': 1, 'Moon and Sun rashi': 2}.get(setting('show_rashi', 'Moon rashi'), 1)
 
 
@@ -220,6 +223,7 @@ class Saver(xbmcgui.WindowDialog):
         self.dir = 1
         self._lbl = {}
         self.attached = []                       # page controls currently in the window
+        self._att_ids = set()                    # ids of those controls (only these may get setLabel)
         self.clock_on = None
         self.eng = {}                            # key -> (ts, snapshot, day) computed by the worker thread
         self.eng_q = []
@@ -244,6 +248,8 @@ class Saver(xbmcgui.WindowDialog):
         for c in self.clock_ctrls:
             self.addControl(c)
             self.animate(c)
+        self._clock_ids = set(id(c) for c in self.clock_ctrls)
+        self._att_ids |= self._clock_ids
 
     # ---------- helpers ----------
     FADE = 'effect=fade start=%d end=%d time=600'
@@ -313,7 +319,7 @@ class Saver(xbmcgui.WindowDialog):
         span_s = float(end - mid)
         runs = sg[kind]
         x0 = 640
-        by = y + 60                                   # bar top
+        by = y + (68 if self.cfg.now_marker == 3 else 60)       # bar top (a little lower when the wheel needs room above it)
         cat = {'tithi': 'tithi', 'pada': 'nak', 'yoga': 'yoga', 'kar': 'karana', 'rashi': 'rashi'}[kind]
 
         def ident(r):
@@ -350,23 +356,45 @@ class Saver(xbmcgui.WindowDialog):
             if k:
                 self.add(xbmcgui.ControlLabel(x, y + 18, 24, h + 8, '|', font=font, textColor=SOFT))
                 x += 24
-            cur = (not self.b_live) or g['start'] <= now < g['end']
-            x += (self.name(cat, g['id'], x, y + 18, h, INK if cur else SOFT, font=font) or 0) + 12
+            g['color'] = PART_COLORS[k % len(PART_COLORS)]
+            x += (self.name(cat, g['id'], x, y + 18, h, g['color'], font=font) or 0) + 12
             if x > 1250:
                 break
-        self.add(xbmcgui.ControlImage(x0, by, 600, 5, WHITE, colorDiffuse=TRACK))
-        if self.b_live:                               # yellow only means "now": it fills up as the day goes on
-            fill = self.add(xbmcgui.ControlImage(x0, by, 1, 5, WHITE, colorDiffuse=SAF))
-            self.bars.append((fill, {'start': mid, 'end': end}))
+        self.add(xbmcgui.ControlImage(x0, by, 600, 4, WHITE, colorDiffuse=TRACK))
+        for k, g in enumerate(groups):                 # the bar is cut into the same colours as the names above it
+            xa = x0 + int(600 * (max(g['start'], mid) - mid) / span_s)
+            xb = x0 + int(600 * (min(g['end'], end) - mid) / span_s)
+            self.add(xbmcgui.ControlImage(xa, by, max(2, xb - xa - (2 if k < len(groups) - 1 else 0)), 4, WHITE,
+                                          colorDiffuse=g.get('color', INK)))
+        if self.b_live:                               # yellow / accent colour only ever means "now"
+            mode = self.cfg.now_marker
+            if mode == 0:                             # a thin line that fills up as the day goes on
+                self.add(xbmcgui.ControlImage(x0, by + 5, 600, 2, WHITE, colorDiffuse=TRACK))
+                fill = self.add(xbmcgui.ControlImage(x0, by + 5, 1, 2, WHITE, colorDiffuse=SAF))
+                self.bars.append((fill, {'start': mid, 'end': end}))
+            elif mode == 3:                           # an antique wooden wheel rolling on the bar, a pointer hanging from its hub
+                f = max(0.0, min(1.0, (now - mid) / span_s))
+                cx = x0 + int(600 * f)
+                wheel = xbmcgui.ControlImage(cx - 15, by - 29, 30, 30, os.path.join(MEDIA, 'wheel.gif'))     # animated: the wheel turns
+                self.add(wheel)
+                self.cursors.append((wheel, by - 29, mid, end, 15))
+                ptr = self.add(xbmcgui.ControlImage(cx - 4, by - 14, 8, 17, os.path.join(MEDIA, 'pointer.png')))     # hangs from the hub, tip on the line
+                self.cursors.append((ptr, by - 14, mid, end, 4))
+            else:                                     # a dot or an arrow sitting on the bar at the current time
+                size, img = {1: (12, 'dot.png'), 2: (14, 'arrow.png')}[mode]
+                cy = by - size + 1 if mode == 2 else by + 2 - size // 2      # the arrow points down at the bar
+                f = max(0.0, min(1.0, (now - mid) / span_s))
+                ctl = self.add(xbmcgui.ControlImage(x0 + int(600 * f) - size // 2, cy, size, size, os.path.join(MEDIA, img), colorDiffuse=SAF))
+                self.cursors.append((ctl, cy, mid, end, size // 2))
         for prev, r in zip(runs, runs[1:]):
             t = r['start']
             if not (mid < t < end):
                 continue
             tx = x0 + int(600 * (t - mid) / span_s)
-            self.add(xbmcgui.ControlImage(tx - 1, by - 4, 2, 13, WHITE, colorDiffuse=INK))      # small tick across the bar
+            self.add(xbmcgui.ControlImage(tx - 1, by - 3, 2, 12, WHITE, colorDiffuse=INK))      # small tick across the bar
             label = ('P%d  %s' % (r['idx'] % 4 + 1, self.ctime(t, mid, end))) if kind == 'pada' else self.ctime(t, mid, end)
             w = int(len(label) * 8.2) + 8
-            self.add(xbmcgui.ControlLabel(min(tx + 4, 1262 - w), by + 8, w, 22, label, font='font12', textColor=SOFT))
+            self.add(xbmcgui.ControlLabel(min(tx + 4, 1262 - w), by + 9, w, 22, label, font='font12', textColor=SOFT))
 
     def build_main(self, now):
         s, di, cfg = self.snap, self.day, self.cfg
@@ -379,8 +407,8 @@ class Saver(xbmcgui.WindowDialog):
         # five angas: the current name, then the whole day (midnight to midnight) as a bar plus a list of changes
         sg = self.segs
         rows = [('tithi', 'tithi'), ('nak', 'pada')] + ([('rashi', 'rashi')] if cfg.rashi_mode else []) + [('yoga', 'yoga'), ('karana', 'kar')]
-        pitch = 92 if len(rows) == 5 else 112
-        y = 30                                          # the weekday is already in the date at the top left
+        pitch = (96 if cfg.now_marker == 3 else 92) if len(rows) == 5 else 112
+        y = 24 if (cfg.now_marker == 3 and len(rows) == 5) else 30                                          # the weekday is already in the date at the top left
         for key, kind in rows:
             if key == 'rashi':
                 self.add(xbmcgui.ControlLabel(640, y, 300, 28, 'Rashi', font='font12', textColor=SOFT))
@@ -567,6 +595,9 @@ class Saver(xbmcgui.WindowDialog):
             self.removeControls(self.attached)
         self.attached = view['pages'][page]
         self.addControls(self.attached)
+        self._att_ids = self._clock_ids | set(id(c) for c in self.attached)
+        for c in self.attached:
+            self._lbl.pop(id(c), None)           # force a fresh label on the next tick
         on = page == 'main'
         if self.clock_on != on:
             self.clock_on = on
@@ -713,6 +744,10 @@ class Saver(xbmcgui.WindowDialog):
 
     def setl(self, c, txt):
         """setLabel only when the text really changed (cheaper than touching the GUI every tick)."""
+        # never touch a control that is not on screen: Kodi would route the text to whichever
+        # window owns that control id, and it showed up on the home screen
+        if id(c) not in self._att_ids:
+            return
         if self._lbl.get(id(c)) != txt:
             self._lbl[id(c)] = txt
             c.setLabel(txt)
@@ -729,8 +764,8 @@ class Saver(xbmcgui.WindowDialog):
             self.setl(self.c_time, '%02d:%02d' % (lt.tm_hour, lt.tm_min))
             self.setl(self.c_sec, '%02d s' % lt.tm_sec)
         self.setl(self.c_date, '%s, %d %s %d  ·  %s' % (FULLWD[(lt.tm_wday + 1) % 7], lt.tm_mday, MON[lt.tm_mon - 1], lt.tm_year, self.cfg.name))
-        for ctl, cy, mid, end in self.cursors:
-            cx = 640 + int(600 * max(0.0, min(1.0, (now - mid) / float(end - mid)))) - 1
+        for ctl, cy, mid, end, half in self.cursors:
+            cx = 640 + int(600 * max(0.0, min(1.0, (now - mid) / float(end - mid)))) - half
             if self._lbl.get(id(ctl)) != cx:
                 self._lbl[id(ctl)] = cx
                 ctl.setPosition(cx, cy)
